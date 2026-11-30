@@ -505,15 +505,12 @@ main() {
         done | sort -t'|' -k3 -rn
     )
 
-    # Add option to create new
-    # Display format: "[ai] name (time)" or "name (time)". The fzf pickers
-    # split fields at " (" so --with-nth=1 keeps the [ai] tag and hides the time.
+    # Add option to create new. Display lines are plain names (with the [ai]
+    # tag in --all mode); no metadata, so the fzf pickers need no field games.
     local -a display_items=()
     for item in "${sorted_items[@]}"; do
         local name="${item%%|*}"
-        local time_text="${item#*|}"
-        time_text="${time_text%%|*}"
-        display_items+=("$name (${time_text})")
+        display_items+=("$name")
     done
 
     local date_prefix
@@ -537,11 +534,7 @@ main() {
         elif [[ ${#filtered_items[@]} -gt 1 ]]; then
             # Multiple matches, use fzf to pick one
             local fzf_opts=(
-                "--preview=echo {}"
-                "--preview-window=right:30%"
                 "--no-sort"
-                "--delimiter= \("
-                "--with-nth=1"
                 "--query=$search_term"
             )
             selection=$(
@@ -556,11 +549,7 @@ main() {
     else
         # No search term, use fzf normally
         local fzf_opts=(
-            "--preview=echo {}"
-            "--preview-window=right:30%"
             "--no-sort"
-            "--delimiter= \("
-            "--with-nth=1"
         )
         selection=$(
             printf '%s\n' "${display_items[@]}" | fzf "${fzf_opts[@]}" 2>/dev/tty
@@ -573,17 +562,16 @@ main() {
         return $?
     fi
 
-    # Extract the directory name (remove tag and metadata) and find its tree
+    # Extract the directory name (remove the [ai] tag) and find its tree
     local dir_name full_path
     if [[ "$all_mode" == true && "$selection" == "[ai] "* ]]; then
         dir_name="${selection#"[ai] "}"
-        dir_name="${dir_name%% (*}"
         full_path="$ai_base/$dir_name"
     elif [[ "$all_mode" == true ]]; then
-        dir_name="${selection%% (*}"
+        dir_name="$selection"
         full_path="$human_base/$dir_name"
     else
-        dir_name="${selection%% (*}"
+        dir_name="$selection"
         full_path="$tries_path/$dir_name"
     fi
 
