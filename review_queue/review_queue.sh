@@ -18,6 +18,7 @@ OPTIONS:
     --slack                  Output as Slack mrkdwn (for pasting into Slack)
     --include-draft          Include draft PRs (excluded by default)
     --include-teams          Include PRs where review was requested via team (excluded by default)
+    --team SLUG              Only show PRs where review was requested from team SLUG (implies --include-teams)
     -o, --org ORG            Filter PRs to a specific organization
     --created-before WHEN    Only show PRs created before WHEN (YYYY-MM-DD or relative like "60 days")
     --created-after WHEN     Only show PRs created after WHEN (YYYY-MM-DD or relative like "60 days")
@@ -41,6 +42,7 @@ EXAMPLES:
     $cmd --created-after 2025-01-01       Only show PRs created after a date
     $cmd helm/helm kubernetes/kubectl     Only show PRs from specific repos
     $cmd --include-teams                  Include team-based review requests
+    $cmd --team my-team                   Only show PRs requesting review from team my-team
     $cmd -q && echo "reviews pending"     Check if you have reviews pending
 
 EXIT CODES:
@@ -108,6 +110,7 @@ parse_since_date() {
 fetch_prs() {
     local include_draft="$1"
     local include_team="$2"
+    local team_slug="$3"
 
     local query_str="review-requested:@me is:pr is:open"
     if [[ "$include_draft" != "true" ]]; then
@@ -136,11 +139,11 @@ fetch_prs() {
                         repository {
                             nameWithOwner
                         }
-                        reviewRequests(first: 20) {
+                        reviewRequests(first: 100) {
                             nodes {
                                 requestedReviewer {
                                     ... on User { login }
-                                    ... on Team { name }
+                                    ... on Team { name slug }
                                     __typename
                                 }
                             }
@@ -170,10 +173,11 @@ fetch_prs() {
         author: (.author.login // "unknown"),
         repo: .repository.nameWithOwner,
         ci: (.commits.nodes[0].commit.statusCheckRollup.state // "NONE"),
-        hasDirectRequest: ([.reviewRequests.nodes[].requestedReviewer | select(.__typename == "User" and .login == $me)] | length > 0)
+        hasDirectRequest: ([.reviewRequests.nodes[].requestedReviewer | select(.__typename == "User" and .login == $me)] | length > 0),
+        teams: ([.reviewRequests.nodes[].requestedReviewer | select(.__typename == "Team") | .slug])
     }]'
 
-    if [[ "$include_team" != "true" ]]; then
+    if [[ "$include_team" != "true" && -z "$team_slug" ]]; then
         jq_filter="${jq_filter} | [.[] | select(.hasDirectRequest)]"
     fi
 
@@ -349,6 +353,7 @@ render_slack() {
 main() {
     local include_draft=false
     local include_team=false
+    local team_slug=""
     local json_output=false
     local slack_output=false
     local quiet=false
@@ -370,6 +375,14 @@ main() {
             --include-teams)
                 include_team=true
                 shift
+                ;;
+            --team)
+                if [[ -z "${2:-}" ]]; then
+                    echo "Error: --team requires a value" >&2
+                    exit 1
+                fi
+                team_slug="$2"
+                shift 2
                 ;;
             --json)
                 json_output=true
@@ -426,9 +439,12 @@ main() {
     check_dependencies
 
     local prs
-    prs=$(fetch_prs "$include_draft" "$include_team")
+    prs=$(fetch_prs "$include_draft" "$include_team" "$team_slug")
 
     # Apply filters
+    if [[ -n "$team_slug" ]]; then
+        prs=$(echo "$prs" | jq --arg team "$team_slug" '[.[] | select(.teams | index($team))]')
+    fi
     if [[ -n "$org_filter" ]]; then
         prs=$(echo "$prs" | jq "[.[] | select(.repo | startswith(\"${org_filter}/\"))]")
     fi

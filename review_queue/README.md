@@ -25,6 +25,9 @@ review_queue --include-draft
 # Include team-based review requests (excluded by default)
 review_queue --include-teams
 
+# Only PRs requesting review from a specific team (implies --include-teams)
+review_queue --team my-team
+
 # Filter by organization
 review_queue -o helm
 
@@ -46,6 +49,7 @@ review_queue -q && echo "reviews pending" || echo "inbox zero"
 - `--slack` - Output as Slack mrkdwn (for pasting into Slack)
 - `--include-draft` - Include draft PRs (excluded by default)
 - `--include-teams` - Include PRs where review was requested via team (excluded by default)
+- `--team SLUG` - Only show PRs where review was requested from team SLUG (implies --include-teams)
 - `-o, --org ORG` - Filter PRs to a specific organization
 - `--created-before WHEN` - Only show PRs created before WHEN (YYYY-MM-DD or relative like "60 days")
 - `--created-after WHEN` - Only show PRs created after WHEN (YYYY-MM-DD or relative like "60 days")
