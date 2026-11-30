@@ -18,7 +18,7 @@ OPTIONS:
     --slack                  Output as Slack mrkdwn (for pasting into Slack)
     --include-draft          Include draft PRs (excluded by default)
     --include-teams          Include PRs where review was requested via team (excluded by default)
-    --team SLUG              Only show PRs where review was requested from team SLUG (implies --include-teams)
+    --team SLUG              Only show PRs where review was requested from team SLUG (repeatable; implies --include-teams)
     -o, --org ORG            Filter PRs to a specific organization
     --created-before WHEN    Only show PRs created before WHEN (YYYY-MM-DD or relative like "60 days")
     --created-after WHEN     Only show PRs created after WHEN (YYYY-MM-DD or relative like "60 days")
@@ -43,6 +43,7 @@ EXAMPLES:
     $cmd helm/helm kubernetes/kubectl     Only show PRs from specific repos
     $cmd --include-teams                  Include team-based review requests
     $cmd --team my-team                   Only show PRs requesting review from team my-team
+    $cmd --team my-team --team your-team  Teams combine with OR
     $cmd -q && echo "reviews pending"     Check if you have reviews pending
 
 EXIT CODES:
@@ -353,7 +354,7 @@ render_slack() {
 main() {
     local include_draft=false
     local include_team=false
-    local team_slug=""
+    local -a team_slugs=()
     local json_output=false
     local slack_output=false
     local quiet=false
@@ -381,7 +382,7 @@ main() {
                     echo "Error: --team requires a value" >&2
                     exit 1
                 fi
-                team_slug="$2"
+                team_slugs+=("$2")
                 shift 2
                 ;;
             --json)
@@ -438,12 +439,19 @@ main() {
 
     check_dependencies
 
+    local team_slug=""
+    if [[ ${#team_slugs[@]} -gt 0 ]]; then
+        team_slug="set"
+    fi
+
     local prs
     prs=$(fetch_prs "$include_draft" "$include_team" "$team_slug")
 
     # Apply filters
-    if [[ -n "$team_slug" ]]; then
-        prs=$(echo "$prs" | jq --arg team "$team_slug" '[.[] | select(.teams | index($team))]')
+    if [[ ${#team_slugs[@]} -gt 0 ]]; then
+        local teams_json
+        teams_json=$(printf '%s\n' "${team_slugs[@]}" | jq -R . | jq -s .)
+        prs=$(echo "$prs" | jq --argjson teams "$teams_json" '[.[] | select(.teams as $ts | $teams | any(. as $t | $ts | index($t)))]')
     fi
     if [[ -n "$org_filter" ]]; then
         prs=$(echo "$prs" | jq "[.[] | select(.repo | startswith(\"${org_filter}/\"))]")
