@@ -506,6 +506,8 @@ main() {
     )
 
     # Add option to create new
+    # Display format: "[ai] name (time)" or "name (time)". The fzf pickers
+    # split fields at " (" so --with-nth=1 keeps the [ai] tag and hides the time.
     local -a display_items=()
     for item in "${sorted_items[@]}"; do
         local name="${item%%|*}"
@@ -538,6 +540,7 @@ main() {
                 "--preview=echo {}"
                 "--preview-window=right:30%"
                 "--no-sort"
+                "--delimiter= \\("
                 "--with-nth=1"
                 "--query=$search_term"
             )
@@ -556,6 +559,7 @@ main() {
             "--preview=echo {}"
             "--preview-window=right:30%"
             "--no-sort"
+            "--delimiter= \\("
             "--with-nth=1"
         )
         selection=$(
