@@ -14,6 +14,7 @@ Inspired by [tobi/try](https://github.com/tobi/try).
 - **Recency scoring**: Most recently accessed workspaces appear first
 - **Quick creation**: Create new workspaces on the fly
 - **Customizable path**: Use `--path` option or `TRY_PATH` environment variable
+- **Separate agent tree**: Agents opt into an isolated workspace tree with `--ai`
 
 ## Usage
 
@@ -27,6 +28,8 @@ try --delete react     # Delete workspace matching react
 try -                  # Delete the workspace you're currently inside
 try -p ~/projects      # Use custom workspace path
 try -l                 # List all workspaces
+try --ai               # Use the agent workspace tree
+try --all              # Browse human and agent workspaces together
 ```
 
 ## Prerequisites
@@ -35,11 +38,18 @@ try -l                 # List all workspaces
 
 ## Configuration
 
-Default path is `~/workspace/tries`. Set a custom path:
+Two workspace trees exist: a human tree (default `~/workspace/tries`) and an agent tree (default `~/workspace/tries-ai`). Set custom paths:
 
 ```bash
 export TRY_PATH="$HOME/my-workspaces"
+export TRY_AI_PATH="$HOME/my-agent-workspaces"
 ```
+
+## Agent tree
+
+The default is always the human tree; AI agent workspaces are ignored unless you opt in. Agents (and users) use `--ai` to work in the agent tree, or `--all` to browse both trees in one picker (agent workspaces tagged `[ai]`). New workspaces created in `--all` mode go to the human tree unless `--ai` is also given.
+
+Precedence: `-p` > `--ai`/`--no-ai` > `TRY_PATH` > default.
 
 ## Examples
 

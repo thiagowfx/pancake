@@ -14,8 +14,20 @@ Inspired by https://github.com/tobi/try
 OPTIONS:
     -h, --help         Show this help message and exit
     -l, --list         List all workspaces and exit
-    -p, --path PATH    Set base path for workspaces (default: ~/workspace/tries)
+    -a, --all          Browse both the human and agent trees (agent entries tagged [ai])
+    -p, --path PATH    Set base path for workspaces (overrides everything)
     -d, --delete NAME  Delete a workspace matching NAME
+    --ai               Use the agent workspace tree instead of the human tree
+    --no-ai            Use the human workspace tree (the default; cancels --ai)
+
+ENVIRONMENT:
+    TRY_PATH           Base path for human workspaces (default: ~/workspace/tries)
+    TRY_AI_PATH        Base path for agent workspaces (default: ~/workspace/tries-ai)
+
+AGENT TREE:
+    The agent tree is never used by default. Agents and users opt in with
+    --ai, or browse both trees with --all.
+    Precedence: -p > --ai/--no-ai > TRY_PATH > default
 
 FEATURES:
     - Interactive directory selection with fuzzy search
@@ -36,6 +48,8 @@ EXAMPLES:
     $cmd -                Delete the workspace containing the current directory
     $cmd -p ~/projects   Use custom workspace path
     $cmd -l              List all workspaces
+    $cmd --ai            Use the agent workspace tree
+    $cmd --all           Browse human and agent workspaces together
 
 PREREQUISITES:
     - fzf (for fuzzy finding)
@@ -75,6 +89,40 @@ check_dependencies() {
     fi
 }
 
+# Print a compact relative-time string for a duration in seconds.
+relative_time() {
+    local seconds_ago="$1"
+    if [[ $seconds_ago -lt 60 ]]; then
+        echo "just now"
+    elif [[ $seconds_ago -lt 3600 ]]; then
+        echo "$((seconds_ago / 60))m ago"
+    elif [[ $seconds_ago -lt 86400 ]]; then
+        echo "$((seconds_ago / 3600))h ago"
+    elif [[ $seconds_ago -lt 604800 ]]; then
+        echo "$((seconds_ago / 86400))d ago"
+    else
+        echo "$((seconds_ago / 604800))w ago"
+    fi
+}
+
+# Print "tag+name|time_text|mtime" lines for each workspace in the given
+# sources. Each source is a "base<TAB>tag" pair; tag prefixes display names.
+collect_workspaces() {
+    local source base tag dir mtime now
+    for source in "$@"; do
+        base="${source%%$'\t'*}"
+        tag="${source#*$'\t'}"
+        while IFS= read -r dir; do
+            [[ -z "$dir" ]] && continue
+            [[ "$dir" == .* ]] && continue
+            [[ ! -d "$base/$dir" ]] && continue
+            mtime=$(date -r "$base/$dir" +%s 2>/dev/null || echo 0)
+            now=$(date +%s)
+            echo "$tag$dir|$(relative_time $((now - mtime)))|$mtime"
+        done < <(ls -1 "$base" 2>/dev/null)
+    done
+}
+
 generate_random_name() {
     local words_file="/usr/share/dict/words"
 
@@ -92,44 +140,13 @@ generate_random_name() {
 }
 
 list_workspaces() {
-    local tries_path="$1"
-
-    # Collect all directories with metadata
     local -a items=()
-    while IFS= read -r dir; do
-        [[ -z "$dir" ]] && continue
-        [[ "$dir" == .* ]] && continue
-
-        local path="$tries_path/$dir"
-        [[ ! -d "$path" ]] && continue
-
-        # Get modification time (in epoch seconds) for recency scoring
-        local mtime
-        mtime=$(date -r "$path" +%s 2>/dev/null || echo 0)
-
-        # Format relative time
-        local now
-        now=$(date +%s)
-        local seconds_ago=$((now - mtime))
-        local time_text
-
-        if [[ $seconds_ago -lt 60 ]]; then
-            time_text="just now"
-        elif [[ $seconds_ago -lt 3600 ]]; then
-            time_text="$((seconds_ago / 60))m ago"
-        elif [[ $seconds_ago -lt 86400 ]]; then
-            time_text="$((seconds_ago / 3600))h ago"
-        elif [[ $seconds_ago -lt 604800 ]]; then
-            time_text="$((seconds_ago / 86400))d ago"
-        else
-            time_text="$((seconds_ago / 604800))w ago"
-        fi
-
-        items+=("$dir|$time_text|$mtime")
-    done < <(ls -1 "$tries_path" 2>/dev/null)
+    while IFS= read -r item; do
+        [[ -n "$item" ]] && items+=("$item")
+    done < <(collect_workspaces "$@")
 
     if [[ ${#items[@]} -eq 0 ]]; then
-        echo "No workspaces found in $tries_path"
+        echo "No workspaces found"
         return 0
     fi
 
@@ -205,35 +222,50 @@ create_new_workspace() {
 }
 
 delete_workspace() {
-    local tries_path="$1"
-    local search_term="$2"
+    local search_term="$1"
+    shift
+    local -a sources=("$@")
 
     if [[ -z "$search_term" ]]; then
         echo "Error: --delete requires a workspace name"
         return 1
     fi
 
-    # Collect candidates by substring match
+    # Collect candidates by substring match: "base<TAB>tag<TAB>name"
     local -a matches=()
-    while IFS= read -r dir; do
-        [[ -z "$dir" ]] && continue
-        [[ "$dir" == .* ]] && continue
-        [[ ! -d "$tries_path/$dir" ]] && continue
-        if [[ "$dir" == *"$search_term"* ]]; then
-            matches+=("$dir")
-        fi
-    done < <(ls -1 "$tries_path" 2>/dev/null)
+    local source base tag dir
+    for source in "${sources[@]}"; do
+        base="${source%%$'\t'*}"
+        tag="${source#*$'\t'}"
+        while IFS= read -r dir; do
+            [[ -z "$dir" ]] && continue
+            [[ "$dir" == .* ]] && continue
+            [[ ! -d "$base/$dir" ]] && continue
+            if [[ "$dir" == *"$search_term"* ]]; then
+                matches+=("$base"$'\t'"$tag"$'\t'"$dir")
+            fi
+        done < <(ls -1 "$base" 2>/dev/null)
+    done
 
     if [[ ${#matches[@]} -eq 0 ]]; then
-        echo "Error: no workspace matches '$search_term' in $tries_path"
+        echo "Error: no workspace matches '$search_term'"
         return 1
     fi
 
-    local target
+    local target="" target_base=""
     if [[ ${#matches[@]} -eq 1 ]]; then
-        target="${matches[0]}"
+        target_base="${matches[0]%%$'\t'*}"
+        target="${matches[0]#*$'\t'*$'\t'}"
     else
-        # Multiple matches - let user pick
+        # Multiple matches - let user pick (tag prefixes display names)
+        local -a display=()
+        local m m_tag m_name
+        for m in "${matches[@]}"; do
+            m_tag="${m#*$'\t'}"
+            m_tag="${m_tag%%$'\t'*}"
+            m_name="${m#*$'\t'*$'\t'}"
+            display+=("$m_tag$m_name")
+        done
         local fzf_opts=(
             "--prompt=Delete> "
             "--preview=echo {}"
@@ -241,22 +273,33 @@ delete_workspace() {
             "--no-sort"
             "--query=$search_term"
         )
-        target=$(
-            printf '%s\n' "${matches[@]}" | fzf "${fzf_opts[@]}" 2>/dev/tty
+        local pick
+        pick=$(
+            printf '%s\n' "${display[@]}" | fzf "${fzf_opts[@]}" 2>/dev/tty
         ) || return 1
-        [[ -z "$target" ]] && return 1
+        [[ -z "$pick" ]] && return 1
+        for m in "${matches[@]}"; do
+            m_tag="${m#*$'\t'}"
+            m_tag="${m_tag%%$'\t'*}"
+            m_name="${m#*$'\t'*$'\t'}"
+            if [[ "$m_tag$m_name" == "$pick" ]]; then
+                target_base="${m%%$'\t'*}"
+                target="$m_name"
+                break
+            fi
+        done
     fi
 
-    local full_path="$tries_path/$target"
+    local full_path="$target_base/$target"
 
-    # Defensive: ensure resolved path stays inside tries_path
+    # Defensive: ensure resolved path stays inside target_base
     local resolved
     resolved=$(cd "$full_path" 2>/dev/null && pwd -P) || {
         echo "Error: cannot resolve $full_path"
         return 1
     }
-    if [[ "$resolved" != "$tries_path"/* ]]; then
-        echo "Error: refusing to delete path outside $tries_path: $resolved"
+    if [[ "$resolved" != "$target_base"/* ]]; then
+        echo "Error: refusing to delete path outside $target_base: $resolved"
         return 1
     fi
 
@@ -290,7 +333,12 @@ delete_workspace() {
 }
 
 main() {
-    local tries_path="${TRY_PATH:-$HOME/workspace/tries}"
+    local human_base="${TRY_PATH:-$HOME/workspace/tries}"
+    local ai_base="${TRY_AI_PATH:-$HOME/workspace/tries-ai}"
+    local tries_path=""
+    local path_flag=""
+    local force_mode=""
+    local all_mode=false
     local search_term=""
     local list_mode=false
     local delete_name=""
@@ -303,8 +351,20 @@ main() {
                 list_mode=true
                 shift
                 ;;
+            -a | --all)
+                all_mode=true
+                shift
+                ;;
+            --ai)
+                force_mode="ai"
+                shift
+                ;;
+            --no-ai)
+                force_mode="human"
+                shift
+                ;;
             -p | --path)
-                tries_path="$2"
+                path_flag="$2"
                 shift 2
                 ;;
             -d | --delete)
@@ -338,12 +398,34 @@ main() {
         esac
     done
 
+    # Resolve the primary workspace path. The agent tree is opt-in only.
+    # Precedence: -p > --ai/--no-ai > TRY_PATH > default
+    if [[ -n "$path_flag" ]]; then
+        tries_path="$path_flag"
+    elif [[ "$force_mode" == "ai" ]]; then
+        tries_path="$ai_base"
+    else
+        tries_path="$human_base"
+    fi
+
     mkdir -p "$tries_path"
     tries_path=$(cd "$tries_path" && pwd -P)
 
+    # Sources to browse: "base<TAB>tag" pairs. Tag prefixes display names.
+    local -a sources=("$tries_path"$'\t'"")
+    if [[ "$all_mode" == true ]]; then
+        mkdir -p "$human_base" "$ai_base"
+        human_base=$(cd "$human_base" && pwd -P)
+        ai_base=$(cd "$ai_base" && pwd -P)
+        sources=("$human_base"$'\t'"")
+        if [[ "$ai_base" != "$human_base" ]]; then
+            sources+=("$ai_base"$'\t'"[ai] ")
+        fi
+    fi
+
     # If --list mode, display workspaces and exit
     if [[ "$list_mode" == true ]]; then
-        list_workspaces "$tries_path"
+        list_workspaces "${sources[@]}"
         exit $?
     fi
 
@@ -354,23 +436,33 @@ main() {
             echo "Error: cannot resolve current directory"
             exit 1
         }
-        if [[ "$cwd_resolved" == "$tries_path" ]]; then
-            echo "Error: at workspace root - cd into a workspace first (cwd: $cwd_resolved)"
+        local base_found="" source base
+        for source in "${sources[@]}"; do
+            base="${source%%$'\t'*}"
+            if [[ "$cwd_resolved" == "$base" ]]; then
+                echo "Error: at workspace root - cd into a workspace first (cwd: $cwd_resolved)"
+                exit 1
+            fi
+            if [[ "$cwd_resolved" == "$base"/* ]]; then
+                base_found="$base"
+                break
+            fi
+        done
+        if [[ -z "$base_found" ]]; then
+            echo "Error: not inside a known workspace tree (cwd: $cwd_resolved)"
             exit 1
         fi
-        if [[ "$cwd_resolved" != "$tries_path"/* ]]; then
-            echo "Error: not inside $tries_path (cwd: $cwd_resolved)"
-            exit 1
-        fi
-        # First path component after tries_path is the workspace name
-        local remainder="${cwd_resolved#"$tries_path"/}"
+        # First path component after the base is the workspace name
+        local remainder="${cwd_resolved#"$base_found"/}"
         delete_name="${remainder%%/*}"
+        # Restrict deletion to the tree containing the current directory
+        sources=("$base_found"$'\t'"")
     fi
 
     # If delete requested, run delete flow and exit
     if [[ -n "$delete_name" ]]; then
         check_dependencies
-        delete_workspace "$tries_path" "$delete_name"
+        delete_workspace "$delete_name" "${sources[@]}"
         exit $?
     fi
 
@@ -391,39 +483,11 @@ main() {
 
     check_dependencies
 
-    # Collect all directories with metadata
+    # Collect all workspaces from the active sources
     local -a items=()
-    while IFS= read -r dir; do
-        [[ -z "$dir" ]] && continue
-        [[ "$dir" == .* ]] && continue
-
-        local path="$tries_path/$dir"
-        [[ ! -d "$path" ]] && continue
-
-        # Get modification time (in epoch seconds) for recency scoring
-        local mtime
-        mtime=$(date -r "$path" +%s 2>/dev/null || echo 0)
-
-        # Format relative time
-        local now
-        now=$(date +%s)
-        local seconds_ago=$((now - mtime))
-        local time_text
-
-        if [[ $seconds_ago -lt 60 ]]; then
-            time_text="just now"
-        elif [[ $seconds_ago -lt 3600 ]]; then
-            time_text="$((seconds_ago / 60))m ago"
-        elif [[ $seconds_ago -lt 86400 ]]; then
-            time_text="$((seconds_ago / 3600))h ago"
-        elif [[ $seconds_ago -lt 604800 ]]; then
-            time_text="$((seconds_ago / 86400))d ago"
-        else
-            time_text="$((seconds_ago / 604800))w ago"
-        fi
-
-        items+=("$dir|$time_text|$mtime")
-    done < <(ls -1 "$tries_path" 2>/dev/null)
+    while IFS= read -r item; do
+        [[ -n "$item" ]] && items+=("$item")
+    done < <(collect_workspaces "${sources[@]}")
 
     if [[ ${#items[@]} -eq 0 ]]; then
         echo "No workspaces found in $tries_path"
@@ -505,9 +569,19 @@ main() {
         return $?
     fi
 
-    # Extract the directory name (remove metadata)
-    local dir_name="${selection%% (*}"
-    local full_path="$tries_path/$dir_name"
+    # Extract the directory name (remove tag and metadata) and find its tree
+    local dir_name full_path
+    if [[ "$all_mode" == true && "$selection" == "[ai] "* ]]; then
+        dir_name="${selection#"[ai] "}"
+        dir_name="${dir_name%% (*}"
+        full_path="$ai_base/$dir_name"
+    elif [[ "$all_mode" == true ]]; then
+        dir_name="${selection%% (*}"
+        full_path="$human_base/$dir_name"
+    else
+        dir_name="${selection%% (*}"
+        full_path="$tries_path/$dir_name"
+    fi
 
     [[ ! -d "$full_path" ]] && {
         echo "Error: Directory not found: $full_path"
