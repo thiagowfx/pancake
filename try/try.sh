@@ -540,7 +540,7 @@ main() {
                 "--preview=echo {}"
                 "--preview-window=right:30%"
                 "--no-sort"
-                "--delimiter= \\("
+                "--delimiter= \("
                 "--with-nth=1"
                 "--query=$search_term"
             )
@@ -559,7 +559,7 @@ main() {
             "--preview=echo {}"
             "--preview-window=right:30%"
             "--no-sort"
-            "--delimiter= \\("
+            "--delimiter= \("
             "--with-nth=1"
         )
         selection=$(
