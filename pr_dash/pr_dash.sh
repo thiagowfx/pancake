@@ -510,6 +510,12 @@ render_interactive() {
         if [[ "$refresh_interval" -gt 0 ]]; then
             header="${header}  [refresh: $((refresh_interval / 60))m]"
         fi
+        local -a filter_args=(--header "$header")
+        if [[ "$refresh_interval" -gt 0 ]]; then
+            # Time the filter out at the refresh interval so the loop wakes up
+            # and re-fetches; gum filter blocks until input otherwise.
+            filter_args+=(--timeout "${refresh_interval}s")
+        fi
 
         local filter_items=("$refresh_label")
         if [[ -n "$stale_label" ]]; then
@@ -518,7 +524,16 @@ render_interactive() {
             filter_items+=("${visible_lines[@]}")
         fi
 
-        selected=$(printf "%s\n" "${filter_items[@]}" | gum filter --header "$header") || return 0
+        local gum_status=0
+        selected=$(printf "%s\n" "${filter_items[@]}" | gum filter "${filter_args[@]}") || gum_status=$?
+
+        if [[ $gum_status -eq 124 ]]; then
+            # gum filter timed out: wake up to re-fetch if the interval elapsed.
+            continue
+        fi
+        if [[ $gum_status -ne 0 ]]; then
+            return 0
+        fi
 
         if [[ -z "$selected" ]]; then
             return 0
