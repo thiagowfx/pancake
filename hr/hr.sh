@@ -9,15 +9,17 @@ Usage: $cmd [OPTIONS] NAME...
 
 Rename the current terminal workspace.
 
-Inside Herdr, renames the current space. Inside Ghostty, renames the current
-tab. Herdr takes precedence when run in both. All arguments join with spaces.
-An empty name restores the automatic name.
+Inside Herdr, renames the current space. Inside cmux, renames the current
+workspace. Inside Ghostty, renames the current tab. Precedence: Herdr, cmux,
+Ghostty. All arguments join with spaces. An empty name restores the automatic
+name.
 
 OPTIONS:
     -h, --help    Show this help message and exit
 
 PREREQUISITES:
     - Herdr: 'herdr-app' must be in PATH
+    - cmux: 'cmux' must be in PATH
     - Ghostty: macOS, with Automation permission for the calling terminal
 
 EXAMPLES:
@@ -38,6 +40,14 @@ rename_herdr() {
         return 1
     fi
     herdr-app "do" space.rename --name "$1"
+}
+
+rename_cmux() {
+    if ! command -v cmux &> /dev/null; then
+        echo "Error: cmux not found in PATH" >&2
+        return 1
+    fi
+    cmux rename-workspace "$1"
 }
 
 rename_ghostty() {
@@ -68,10 +78,12 @@ main() {
 
     if [[ -n "${HC_TERMINAL_ID:-}" ]]; then
         rename_herdr "$name"
+    elif [[ -n "${CMUX_SURFACE_ID:-}" ]]; then
+        rename_cmux "$name"
     elif [[ "${TERM_PROGRAM:-}" == "ghostty" ]]; then
         rename_ghostty "$name"
     else
-        echo "Error: not running inside Herdr or Ghostty" >&2
+        echo "Error: not running inside Herdr, cmux, or Ghostty" >&2
         exit 1
     fi
 }

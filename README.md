@@ -48,7 +48,7 @@ Releases follow calendar versioning ([calver](https://calver.org/) – `YYYY.MM.
 - **[git_world](git_world/)** - Tidy up a git repository by fetching, pruning remotes, and cleaning up stale branches and worktrees
 - **[github_ooo](github_ooo/)** - Set your GitHub status to Out of Office until a specified date
 - **[helm_template_diff](helm_template_diff/)** - Compare rendered Helm chart output between branches
-- **[hr](hr/)** - Rename the current Herdr space or Ghostty tab
+- **[hr](hr/)** - Rename the current Herdr space, cmux workspace, or Ghostty tab
 - **[http_server](http_server/)** - Start a local HTTP server in the current directory
 - **[img_optimize](img_optimize/)** - Optimize images for size while maintaining quality
 - **[is_online](is_online/)** - Check if internet connectivity is available
