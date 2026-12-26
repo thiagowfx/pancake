@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
+shopt -s inherit_errexit 2> /dev/null || true
 
 usage() {
     local cmd
     cmd=$(basename "$0")
     cat << EOF
-Usage: $cmd COMMAND [OPTIONS] [DRAFT]
+Usage: $cmd [COMMAND] [OPTIONS] [DRAFT]
 
 Queue GitHub pull requests now, send them later.
 
@@ -25,11 +26,11 @@ refresh the snapshot. 'send' refuses a draft whose branch moved since then.
 COMMANDS:
     add [BRANCH]     Create or update the draft for BRANCH (default: current)
                      and print its path
-    list             List queued drafts
+    list             List queued drafts (default command)
     show [DRAFT]     Print a draft
     path [DRAFT]     Print the path of a draft
-    edit [DRAFT]     Open a draft in \$VISUAL / \$EDITOR
-    drop [DRAFT]     Delete a draft
+    edit [DRAFT]     Open a draft in the git editor
+    drop [DRAFT...]  Delete drafts
     send [DRAFT...]  Push the branch and open the PR for each draft
 
     DRAFT is a draft id (see 'list'), a draft path, or a branch name in
@@ -42,6 +43,7 @@ ADD OPTIONS:
     -r, --remote REMOTE   Remote to push to (default: origin)
     -d, --draft           Open the PR as a draft
         --ready           Open the PR as ready for review (default)
+    -e, --edit            Open the draft in the editor after writing it
 
 LIST OPTIONS:
     -q, --quiet           Print draft ids only
@@ -59,23 +61,24 @@ ENVIRONMENT:
     PR_OUTBOX_DIR         Outbox location
                           (default: \${XDG_DATA_HOME:-~/.local/share}/pr_outbox)
     PR_OUTBOX_HOURS       Business hours, local time, end excluded
-                          (default: 09-18)
-    PR_OUTBOX_DAYS        Business days, 1=Monday ... 7=Sunday (default: 1-5)
+                          (default: 09-18, which is 09:00-18:00)
+    PR_OUTBOX_DAYS        Business days, 1=Monday ... 7=Sunday
+                          (default: 1-5, which is Mon-Fri)
 
 PREREQUISITES:
     - 'git' must be installed
     - 'gh' must be installed and authenticated (only for 'send')
 
 EXAMPLES:
+    $cmd                                  See what is queued
     $cmd add                              Queue the current branch
+    $cmd add -e                           Queue it and write the body now
     $cmd add -t "Add maple syrup" -F -    Queue it, body from stdin
     $cmd add pancake/flip -b develop -d   Queue another branch as a draft PR
-    $cmd list                             See what is queued
     $cmd send -n --all                    Rehearse sending everything
     $cmd send --all                       Send everything
     $cmd send -i --all                    Send one by one, with a prompt
-    $cmd send thiagowfx__pancake__pancake~flip
-                                          Send one draft by id
+    $cmd send pancake/flip                Send one draft, by branch name
 
 EXIT CODES:
     0    Success
@@ -163,27 +166,45 @@ default_base() {
     echo "main"
 }
 
+# Same editor as git commit: GIT_EDITOR, core.editor, VISUAL, EDITOR, vi.
+# Run through sh, like git, so values such as 'code --wait' work.
+open_editor() {
+    local editor
+    editor=$(git var GIT_EDITOR 2> /dev/null || echo "${VISUAL:-${EDITOR:-vi}}")
+    sh -c "$editor \"\$@\"" "$editor" "$1"
+}
+
 snapshot_ref() {
     echo "refs/pr_outbox/$1"
 }
 
-# Prints "deleted", "moved", or nothing when the branch still matches.
+# Prints "missing" (repo), "deleted", "moved", or nothing when the branch
+# still matches.
 branch_state() {
     local repo=$1 branch=$2 commit=$3 tip
-    if ! tip=$(git -C "$repo" rev-parse --verify --quiet "refs/heads/$branch" 2> /dev/null); then
+    if [[ ! -d $repo ]]; then
+        echo "missing"
+    elif ! tip=$(git -C "$repo" rev-parse --verify --quiet "refs/heads/$branch" 2> /dev/null); then
         echo "deleted"
     elif [[ $tip != "$commit" ]]; then
         echo "moved"
     fi
 }
 
-default_title() {
-    local repo=$1 rev=$2 base=$3 remote=$4 range subjects
+# Commits on rev that are not on base. Prefers the remote base; prints
+# nothing when neither base is known locally.
+base_range() {
+    local repo=$1 rev=$2 base=$3 remote=$4
     if git -C "$repo" rev-parse --verify --quiet "refs/remotes/$remote/$base" > /dev/null; then
-        range="$remote/$base..$rev"
-    else
-        range="$base..$rev"
+        echo "$remote/$base..$rev"
+    elif git -C "$repo" rev-parse --verify --quiet "refs/heads/$base" > /dev/null; then
+        echo "$base..$rev"
     fi
+}
+
+default_title() {
+    local repo=$1 range=$2 subjects
+    [[ -n $range ]] || return 0
     subjects=$(git -C "$repo" log --reverse --format=%s "$range" 2> /dev/null || true)
     echo "${subjects%%$'\n'*}"
 }
@@ -236,20 +257,23 @@ resolve_draft() {
         echo "$arg"
         return
     fi
-    repo=$(repo_root)
+    if ! repo=$(repo_root 2> /dev/null); then
+        die "Not inside a git repository. Name a draft id from '$(basename "$0") list'."
+    fi
     if [[ -n $arg ]]; then
         branch=$arg
     else
         branch=$(current_branch)
     fi
     file="$dir/$(draft_id "$repo" "$branch").md"
-    [[ -f $file ]] || die "No draft for '$branch' in $repo"
+    [[ -f $file ]] || die "No draft for '$branch' in $repo. Queue it with '$(basename "$0") add $branch'."
     echo "$file"
 }
 
 cmd_add() {
     local branch="" base="" title="" body_src="" remote="" draft=""
-    local set_title=0 set_body=0
+    local set_title=0 set_body=0 edit=0
+    local positional=()
 
     while [[ $# -gt 0 ]]; do
         case $1 in
@@ -259,14 +283,15 @@ cmd_add() {
             -r | --remote) need_value "$1" $#; remote=$2; shift 2 ;;
             -d | --draft) draft=true; shift ;;
             --ready) draft=false; shift ;;
+            -e | --edit) edit=1; shift ;;
+            -h | --help) usage; exit 0 ;;
+            --) shift; positional+=("$@"); break ;;
             -*) usage_error "Unknown option for add: $1" ;;
-            *)
-                [[ -z $branch ]] || usage_error "Unexpected argument: $1"
-                branch=$1
-                shift
-                ;;
+            *) positional+=("$1"); shift ;;
         esac
     done
+    [[ ${#positional[@]} -le 1 ]] || usage_error "add takes one branch, got: ${positional[*]}"
+    branch=${positional[0]:-}
 
     local repo dir id file
     repo=$(repo_root)
@@ -313,19 +338,36 @@ cmd_add() {
     base=${base:-$(default_base "$repo")}
     remote=${remote:-origin}
     draft=${draft:-false}
-    [[ $branch != "$base" ]] || die "Branch '$branch' is the base branch"
+    [[ $branch != "$base" ]] || die "Branch '$branch' is the base branch. Check out a feature branch first."
+
+    local range
+    range=$(base_range "$repo" "$commit" "$base" "$remote")
+    if [[ -n $range && $(git -C "$repo" rev-list --count "$range") -eq 0 ]]; then
+        die "Branch '$branch' has no commits ahead of '$base'. Nothing to send."
+    fi
     if [[ $set_title -eq 0 && -z $title ]]; then
-        title=$(default_title "$repo" "$commit" "$base" "$remote")
+        title=$(default_title "$repo" "$range")
     fi
 
     git -C "$repo" update-ref "$(snapshot_ref "$branch")" "$commit"
 
-    local verb="Queued"
-    [[ ! -f $file ]] || verb="Updated"
+    local message="Queued $id at ${commit:0:7}"
+    if [[ -f $file ]]; then
+        local old_commit
+        old_commit=$(get_field "$file" commit)
+        message="Updated $id at ${commit:0:7}"
+        if [[ -n $old_commit && $old_commit != "$commit" ]]; then
+            message="Updated $id, snapshot ${old_commit:0:7} → ${commit:0:7}"
+        fi
+    fi
     write_draft "$file" "$repo" "$branch" "$commit" "$base" "$remote" "$draft" "$title" "$body_tmp"
 
-    echo "$verb $id at ${commit:0:7}" >&2
+    echo "$message: ${title:-(no title)}" >&2
     echo "$file"
+
+    if [[ $edit -eq 1 ]]; then
+        open_editor "$file"
+    fi
 }
 
 cmd_list() {
@@ -333,9 +375,12 @@ cmd_list() {
     while [[ $# -gt 0 ]]; do
         case $1 in
             -q | --quiet) quiet=1; shift ;;
+            -h | --help) usage; exit 0 ;;
             *) usage_error "Unknown argument for list: $1" ;;
         esac
     done
+
+    window_bounds > /dev/null
 
     local dir file id title flag repo branch commit
     local count=0
@@ -354,7 +399,9 @@ cmd_list() {
         commit=$(get_field "$file" commit)
         flag=""
         [[ $(get_field "$file" draft) != "true" ]] || flag+="  [draft]"
+        [[ -n $(get_body "$file") ]] || flag+="  [no body]"
         case $(branch_state "$repo" "$branch" "$commit") in
+            missing) flag+="  [repo missing]" ;;
             deleted) flag+="  [branch deleted, snapshot kept]" ;;
             moved) flag+="  [branch moved, run add to refresh]" ;;
         esac
@@ -364,12 +411,28 @@ cmd_list() {
     done
     shopt -u nullglob
 
-    if [[ $count -eq 0 && $quiet -eq 0 ]]; then
-        echo "Outbox is empty."
+    [[ $quiet -eq 0 ]] || return 0
+    if [[ $count -eq 0 ]]; then
+        echo "Outbox is empty. Queue a branch with '$(basename "$0") add'."
+        return 0
+    fi
+
+    local noun="drafts" window
+    [[ $count -ne 1 ]] || noun="draft"
+    window=$(business_window)
+    echo
+    if within_business_hours; then
+        echo "$count $noun queued. Business hours ($window): '$(basename "$0") send --all' is open."
+    else
+        echo "$count $noun queued. Outside business hours ($window): 'send' needs --force."
     fi
 }
 
 single_draft_arg() {
+    if [[ ${1:-} == "-h" || ${1:-} == "--help" ]]; then
+        usage
+        exit 0
+    fi
     [[ $# -le 1 ]] || usage_error "Expected at most one draft"
     [[ ${1:-} != -* ]] || usage_error "Unknown option: $1"
 }
@@ -390,16 +453,31 @@ cmd_edit() {
     single_draft_arg "$@"
     local file
     file=$(resolve_draft "${1:-}")
-    "${VISUAL:-${EDITOR:-vi}}" "$file"
+    open_editor "$file"
 }
 
 cmd_drop() {
-    single_draft_arg "$@"
-    local file
-    file=$(resolve_draft "${1:-}")
-    drop_snapshot "$(get_field "$file" repo)" "$(get_field "$file" branch)"
-    rm -f "$file"
-    echo "Dropped $(basename "$file" .md)"
+    local targets=() target file files=()
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            -h | --help) usage; exit 0 ;;
+            --) shift; targets+=("$@"); break ;;
+            -*) usage_error "Unknown option for drop: $1" ;;
+            *) targets+=("$1"); shift ;;
+        esac
+    done
+    [[ ${#targets[@]} -gt 0 ]] || targets=("")
+
+    # Resolve all first, so a typo drops nothing.
+    for target in "${targets[@]}"; do
+        file=$(resolve_draft "$target")
+        files+=("$file")
+    done
+    for file in "${files[@]}"; do
+        drop_snapshot "$(get_field "$file" repo)" "$(get_field "$file" branch)"
+        rm -f "$file"
+        echo "Dropped $(basename "$file" .md)"
+    done
 }
 
 drop_snapshot() {
@@ -407,21 +485,43 @@ drop_snapshot() {
     git -C "$1" update-ref -d "$(snapshot_ref "$2")" 2> /dev/null || true
 }
 
-parse_range() {
-    local name=$1 value=$2
-    [[ $value =~ ^[0-9]{1,2}-[0-9]{1,2}$ ]] || die "$name must look like 09-18, got '$value'"
+# Prints "first_day last_day first_hour end_hour".
+window_bounds() {
+    local hours=${PR_OUTBOX_HOURS:-09-18} days=${PR_OUTBOX_DAYS:-1-5}
+    local hs he ds de
+    [[ $hours =~ ^([0-9]{1,2})-([0-9]{1,2})$ ]] \
+        || die "PR_OUTBOX_HOURS must look like 09-18, got '$hours'"
+    hs=$((10#${BASH_REMATCH[1]}))
+    he=$((10#${BASH_REMATCH[2]}))
+    ((hs < he && he <= 24)) \
+        || die "PR_OUTBOX_HOURS must be an increasing range within 00-24, got '$hours'"
+    [[ $days =~ ^([1-7])-([1-7])$ ]] \
+        || die "PR_OUTBOX_DAYS must look like 1-5 (1=Monday, 7=Sunday), got '$days'"
+    ds=${BASH_REMATCH[1]}
+    de=${BASH_REMATCH[2]}
+    ((ds <= de)) || die "PR_OUTBOX_DAYS must be an increasing range, got '$days'"
+    echo "$ds $de $hs $he"
+}
+
+business_window() {
+    local bounds ds de hs he
+    local names=("" Mon Tue Wed Thu Fri Sat Sun)
+    bounds=$(window_bounds)
+    read -r ds de hs he <<< "$bounds"
+    if [[ $ds -eq $de ]]; then
+        printf '%s %02d:00-%02d:00\n' "${names[ds]}" "$hs" "$he"
+    else
+        printf '%s-%s %02d:00-%02d:00\n' "${names[ds]}" "${names[de]}" "$hs" "$he"
+    fi
 }
 
 within_business_hours() {
-    local hours=${PR_OUTBOX_HOURS:-09-18} days=${PR_OUTBOX_DAYS:-1-5}
-    parse_range PR_OUTBOX_HOURS "$hours"
-    parse_range PR_OUTBOX_DAYS "$days"
-
-    local hour day
+    local bounds ds de hs he hour day
+    bounds=$(window_bounds)
+    read -r ds de hs he <<< "$bounds"
     hour=$((10#$(date +%H)))
     day=$(date +%u)
-    ((day >= 10#${days%-*} && day <= 10#${days#*-})) || return 1
-    ((hour >= 10#${hours%-*} && hour < 10#${hours#*-})) || return 1
+    ((day >= ds && day <= de && hour >= hs && hour < he))
 }
 
 # Return codes: 0 sent, 1 failed, 2 skipped, 3 quit.
@@ -446,9 +546,10 @@ send_one() {
         return 1
     fi
     if [[ -z $title ]]; then
-        echo "    ✗ Empty title; run: $(basename "$0") edit $id"
+        echo "    ✗ Empty title. Set it with '$(basename "$0") edit $id'."
         return 1
     fi
+    [[ -n $(get_body "$file") ]] || echo "    ! Empty body"
     if [[ ! -d $repo ]]; then
         echo "    ✗ Repository not found: $repo"
         return 1
@@ -527,6 +628,8 @@ cmd_send() {
             -i | --interactive) interactive=1; shift ;;
             -n | --dry-run) dry_run=1; shift ;;
             -f | --force) force=1; shift ;;
+            -h | --help) usage; exit 0 ;;
+            --) shift; targets+=("$@"); break ;;
             -*) usage_error "Unknown option for send: $1" ;;
             *) targets+=("$1"); shift ;;
         esac
@@ -536,9 +639,15 @@ cmd_send() {
         usage_error "Use either --all or draft names, not both"
     fi
 
+    if [[ $all -eq 0 && ${#targets[@]} -eq 0 ]] && ! git rev-parse --git-dir &> /dev/null; then
+        usage_error "Not inside a git repository. Name a draft, or use --all."
+    fi
+
+    window_bounds > /dev/null
+    local window
+    window=$(business_window)
     if [[ $force -eq 0 && $dry_run -eq 0 ]] && ! within_business_hours; then
-        die "It is $(date '+%a %H:%M'), outside business hours" \
-            "(days ${PR_OUTBOX_DAYS:-1-5}, hours ${PR_OUTBOX_HOURS:-09-18})." \
+        die "It is $(date '+%a %H:%M'), outside business hours ($window)." \
             "The drafts stay queued. Use --force to send anyway."
     fi
 
@@ -585,24 +694,11 @@ cmd_send() {
 }
 
 main() {
-    if [[ $# -eq 0 ]]; then
-        usage >&2
-        exit 2
-    fi
-
-    local command=$1
-    shift
+    local command=${1:-list}
+    [[ $# -eq 0 ]] || shift
     case $command in
         -h | --help | help) usage; exit 0 ;;
     esac
-
-    local arg
-    for arg in "$@"; do
-        if [[ $arg == "-h" || $arg == "--help" ]]; then
-            usage
-            exit 0
-        fi
-    done
 
     check_dependencies git
 
@@ -614,7 +710,7 @@ main() {
         edit) cmd_edit "$@" ;;
         drop | rm) cmd_drop "$@" ;;
         send) cmd_send "$@" ;;
-        *) usage_error "Unknown command: $command" ;;
+        *) usage_error "Unknown command: $command. Commands: add, list, show, path, edit, drop, send." ;;
     esac
 }
 

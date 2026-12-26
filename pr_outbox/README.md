@@ -7,17 +7,19 @@ Prepare PR drafts for local branches while offline, on a weekend, or at 2am. Sen
 ## Usage
 
 ```bash
-pr_outbox COMMAND [OPTIONS] [DRAFT]
+pr_outbox [COMMAND] [OPTIONS] [DRAFT]
 ```
+
+With no command, `pr_outbox` lists the queued drafts. Every command accepts `-h` / `--help`.
 
 ## Commands
 
 - `add [BRANCH]`: Create or update the draft for `BRANCH` (default: current) and print its path
-- `list`: List queued drafts (`-q` for ids only)
+- `list`: List queued drafts (`-q` for ids only). This is the default command
 - `show [DRAFT]`: Print a draft
 - `path [DRAFT]`: Print the path of a draft
-- `edit [DRAFT]`: Open a draft in `$VISUAL` / `$EDITOR`
-- `drop [DRAFT]`: Delete a draft
+- `edit [DRAFT]`: Open a draft in the git editor (`GIT_EDITOR`, `core.editor`, `VISUAL`, `EDITOR`)
+- `drop [DRAFT...]`: Delete drafts. If one name is wrong, nothing is deleted
 - `send [DRAFT...]`: Push the branch and open the PR for each draft
 
 `DRAFT` is a draft id (see `list`), a draft path, or a branch name in the current repository. It defaults to the current branch.
@@ -31,6 +33,9 @@ pr_outbox COMMAND [OPTIONS] [DRAFT]
 - `-b, --base BRANCH`: Base branch (default: `origin/HEAD`, `main`, or `master`)
 - `-r, --remote REMOTE`: Remote to push to (default: `origin`)
 - `-d, --draft` / `--ready`: Open the PR as a draft, or as ready for review (default)
+- `-e, --edit`: Open the draft in the git editor after writing it
+
+`add` refuses the base branch and a branch with no commits ahead of the base.
 
 `send`:
 
@@ -41,7 +46,7 @@ pr_outbox COMMAND [OPTIONS] [DRAFT]
 
 ## Business hours
 
-`send` refuses to run outside business hours, so a late-night session does not ping reviewers. The drafts stay queued. `--dry-run` and `--force` skip the check.
+`send` refuses to run outside business hours, so a late-night session does not ping reviewers. The drafts stay queued. `--dry-run` and `--force` skip the check. `list` shows whether the window is open now.
 
 - `PR_OUTBOX_HOURS`: local hours, end excluded (default: `09-18`)
 - `PR_OUTBOX_DAYS`: ISO weekdays, `1`=Monday ... `7`=Sunday (default: `1-5`)
@@ -103,13 +108,15 @@ pr_outbox add waffle/grid -d
 git branch -D pancake/flip    # the draft keeps its snapshot
 
 # See what is queued
-% pr_outbox list
+% pr_outbox
 ● sweet__syrup__pancake~flip
     pancake/flip @ c0ffee5 → main  [branch deleted, snapshot kept]
     flip: add maple syrup
 ● sweet__syrup__waffle~grid
-    waffle/grid @ f1a7cak → main  [draft]
+    waffle/grid @ f1a7cak → main  [draft]  [no body]
     waffle: square holes
+
+2 drafts queued. Outside business hours (Mon-Fri 09:00-18:00): 'send' needs --force.
 
 # Monday morning: rehearse, then send them all
 pr_outbox send -n --all
