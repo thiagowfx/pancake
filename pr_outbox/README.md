@@ -56,6 +56,7 @@ A draft is a markdown file: a small header, then the PR body.
 ---
 repo: /Users/stack/src/github.com/sweet/syrup
 branch: pancake/flip
+commit: c0ffee5a1ad0f00dfeedfacecafebabedeadbeef
 base: main
 remote: origin
 draft: false
@@ -79,22 +80,35 @@ agent_writes_body | pr_outbox add -t "flip: add maple syrup" -F -
 
 Running `add` again updates the draft. Flags you pass replace their fields; the rest stays.
 
+## Snapshots
+
+`add` records the branch tip in `commit:` and pins it with a hidden ref, `refs/pr_outbox/<branch>`, in the shared git dir. The draft does not need the branch after that:
+
+- `git branch -D` the branch: `send` still pushes the snapshot (`<commit>:refs/heads/<branch>`).
+- Remove the worktree (`wt remove`, `git worktree remove`): same, because the ref lives in the main repository.
+- `git gc --prune=now`: the ref keeps the commits alive.
+
+New commits on the branch after `add` are not sent. `send` refuses that draft (`list` shows `[branch moved, run add to refresh]`), so the PR never carries commits the description does not cover. Run `add` again to move the snapshot to the new tip.
+
+`send` and `drop` delete the ref.
+
 After a successful send, the draft moves to `sent/` with the PR URL and the send time. If `git push` or `gh pr create` fails, the draft stays queued.
 
 ## Examples
 
 ```bash
-# Saturday night: queue two branches
+# Saturday night: queue two branches, then clean up
 pr_outbox add -t "flip: add maple syrup" -F body.md
 pr_outbox add waffle/grid -d
+git branch -D pancake/flip    # the draft keeps its snapshot
 
 # See what is queued
 % pr_outbox list
 ● sweet__syrup__pancake~flip
-    pancake/flip → main
+    pancake/flip @ c0ffee5 → main  [branch deleted, snapshot kept]
     flip: add maple syrup
 ● sweet__syrup__waffle~grid
-    waffle/grid → main  [draft]
+    waffle/grid @ f1a7cak → main  [draft]
     waffle: square holes
 
 # Monday morning: rehearse, then send them all

@@ -14,9 +14,13 @@ hours. Send them all at once, or one by one, when it is a good time.
 Preparing a draft never touches the network.
 
 Drafts live in one global outbox, so a single 'send --all' covers every
-repository. A draft is a markdown file: a small header (repo, branch, base,
-remote, draft, title) between '---' lines, then the PR body. Edit it by
+repository. A draft is a markdown file: a small header (repo, branch, commit,
+base, remote, draft, title) between '---' lines, then the PR body. Edit it by
 hand, or let an agent write it: 'add' prints its path.
+
+'add' snapshots the branch tip and pins it under refs/pr_outbox/, so the
+draft survives 'git branch -D' and worktree removal. Run 'add' again to
+refresh the snapshot. 'send' refuses a draft whose branch moved since then.
 
 COMMANDS:
     add [BRANCH]     Create or update the draft for BRANCH (default: current)
@@ -159,12 +163,26 @@ default_base() {
     echo "main"
 }
 
+snapshot_ref() {
+    echo "refs/pr_outbox/$1"
+}
+
+# Prints "deleted", "moved", or nothing when the branch still matches.
+branch_state() {
+    local repo=$1 branch=$2 commit=$3 tip
+    if ! tip=$(git -C "$repo" rev-parse --verify --quiet "refs/heads/$branch" 2> /dev/null); then
+        echo "deleted"
+    elif [[ $tip != "$commit" ]]; then
+        echo "moved"
+    fi
+}
+
 default_title() {
-    local repo=$1 branch=$2 base=$3 remote=$4 range subjects
+    local repo=$1 rev=$2 base=$3 remote=$4 range subjects
     if git -C "$repo" rev-parse --verify --quiet "refs/remotes/$remote/$base" > /dev/null; then
-        range="$remote/$base..$branch"
+        range="$remote/$base..$rev"
     else
-        range="$base..$branch"
+        range="$base..$rev"
     fi
     subjects=$(git -C "$repo" log --reverse --format=%s "$range" 2> /dev/null || true)
     echo "${subjects%%$'\n'*}"
@@ -191,11 +209,12 @@ get_body() {
 }
 
 write_draft() {
-    local file=$1 repo=$2 branch=$3 base=$4 remote=$5 draft=$6 title=$7 body_file=$8
+    local file=$1 repo=$2 branch=$3 commit=$4 base=$5 remote=$6 draft=$7 title=$8 body_file=$9
     {
         echo "---"
         echo "repo: $repo"
         echo "branch: $branch"
+        echo "commit: $commit"
         echo "base: $base"
         echo "remote: $remote"
         echo "draft: $draft"
@@ -254,14 +273,20 @@ cmd_add() {
     if [[ -z $branch ]]; then
         branch=$(current_branch)
     fi
-    git -C "$repo" show-ref --verify --quiet "refs/heads/$branch" \
-        || die "No local branch '$branch' in $repo"
     [[ $title != *$'\n'* ]] || die "Title must be a single line"
 
     dir=$(outbox_dir)
     mkdir -p "$dir"
     id=$(draft_id "$repo" "$branch")
     file="$dir/$id.md"
+
+    # The branch tip becomes the snapshot. Without the branch, an existing
+    # draft keeps its snapshot, so its title and body stay editable.
+    local commit
+    if ! commit=$(git -C "$repo" rev-parse --verify --quiet "refs/heads/$branch" 2> /dev/null); then
+        [[ -f $file ]] || die "No local branch '$branch' in $repo"
+        commit=$(get_field "$file" commit)
+    fi
 
     local body_tmp
     body_tmp=$(mktemp)
@@ -290,14 +315,16 @@ cmd_add() {
     draft=${draft:-false}
     [[ $branch != "$base" ]] || die "Branch '$branch' is the base branch"
     if [[ $set_title -eq 0 && -z $title ]]; then
-        title=$(default_title "$repo" "$branch" "$base" "$remote")
+        title=$(default_title "$repo" "$commit" "$base" "$remote")
     fi
+
+    git -C "$repo" update-ref "$(snapshot_ref "$branch")" "$commit"
 
     local verb="Queued"
     [[ ! -f $file ]] || verb="Updated"
-    write_draft "$file" "$repo" "$branch" "$base" "$remote" "$draft" "$title" "$body_tmp"
+    write_draft "$file" "$repo" "$branch" "$commit" "$base" "$remote" "$draft" "$title" "$body_tmp"
 
-    echo "$verb $id" >&2
+    echo "$verb $id at ${commit:0:7}" >&2
     echo "$file"
 }
 
@@ -310,7 +337,7 @@ cmd_list() {
         esac
     done
 
-    local dir file id title flag
+    local dir file id title flag repo branch commit
     local count=0
     dir=$(outbox_dir)
     shopt -s nullglob
@@ -322,10 +349,17 @@ cmd_list() {
             continue
         fi
         title=$(get_field "$file" title)
+        repo=$(get_field "$file" repo)
+        branch=$(get_field "$file" branch)
+        commit=$(get_field "$file" commit)
         flag=""
-        [[ $(get_field "$file" draft) != "true" ]] || flag="  [draft]"
+        [[ $(get_field "$file" draft) != "true" ]] || flag+="  [draft]"
+        case $(branch_state "$repo" "$branch" "$commit") in
+            deleted) flag+="  [branch deleted, snapshot kept]" ;;
+            moved) flag+="  [branch moved, run add to refresh]" ;;
+        esac
         echo "● $id"
-        echo "    $(get_field "$file" branch) → $(get_field "$file" base)$flag"
+        echo "    $branch @ ${commit:0:7} → $(get_field "$file" base)$flag"
         echo "    ${title:-(no title)}"
     done
     shopt -u nullglob
@@ -363,8 +397,14 @@ cmd_drop() {
     single_draft_arg "$@"
     local file
     file=$(resolve_draft "${1:-}")
+    drop_snapshot "$(get_field "$file" repo)" "$(get_field "$file" branch)"
     rm -f "$file"
     echo "Dropped $(basename "$file" .md)"
+}
+
+drop_snapshot() {
+    [[ -d $1 && -n $2 ]] || return 0
+    git -C "$1" update-ref -d "$(snapshot_ref "$2")" 2> /dev/null || true
 }
 
 parse_range() {
@@ -387,10 +427,11 @@ within_business_hours() {
 # Return codes: 0 sent, 1 failed, 2 skipped, 3 quit.
 send_one() {
     local file=$1 interactive=$2 dry_run=$3
-    local id repo branch base remote draft title
+    local id repo branch commit base remote draft title
     id=$(basename "$file" .md)
     repo=$(get_field "$file" repo)
     branch=$(get_field "$file" branch)
+    commit=$(get_field "$file" commit)
     base=$(get_field "$file" base)
     remote=$(get_field "$file" remote)
     draft=$(get_field "$file" draft)
@@ -400,8 +441,8 @@ send_one() {
     echo "● $id"
     echo "    $branch → $base: ${title:-(no title)}"
 
-    if [[ -z $repo || -z $branch || -z $base ]]; then
-        echo "    ✗ Draft header needs repo, branch, and base"
+    if [[ -z $repo || -z $branch || -z $commit || -z $base ]]; then
+        echo "    ✗ Draft header needs repo, branch, commit, and base"
         return 1
     fi
     if [[ -z $title ]]; then
@@ -412,8 +453,15 @@ send_one() {
         echo "    ✗ Repository not found: $repo"
         return 1
     fi
-    if ! git -C "$repo" show-ref --verify --quiet "refs/heads/$branch"; then
-        echo "    ✗ No local branch '$branch' in $repo"
+    if ! git -C "$repo" cat-file -e "$commit^{commit}" 2> /dev/null; then
+        echo "    ✗ Commit ${commit:0:7} is gone from $repo"
+        return 1
+    fi
+    local state
+    state=$(branch_state "$repo" "$branch" "$commit")
+    if [[ $state == "moved" ]]; then
+        echo "    ✗ Branch moved since it was queued at ${commit:0:7}"
+        echo "      Refresh the snapshot: $(basename "$0") add $branch"
         return 1
     fi
 
@@ -421,7 +469,7 @@ send_one() {
     [[ $draft != "true" ]] || gh_args+=(--draft)
 
     if [[ $dry_run -eq 1 ]]; then
-        echo "    would run: git -C $(printf '%q' "$repo") push -u $remote $branch"
+        echo "    would run: git -C $(printf '%q' "$repo") push $remote ${commit:0:7}:refs/heads/$branch"
         echo "    would run: gh $(printf '%q ' "${gh_args[@]}")--body-file <body>"
         return 0
     fi
@@ -436,9 +484,12 @@ send_one() {
         esac
     fi
 
-    if ! git -C "$repo" push --quiet -u "$remote" "$branch"; then
+    if ! git -C "$repo" push --quiet "$remote" "$commit:refs/heads/$branch"; then
         echo "    ✗ Push failed"
         return 1
+    fi
+    if [[ -z $state ]]; then
+        git -C "$repo" branch --quiet --set-upstream-to "$remote/$branch" "$branch" 2> /dev/null || true
     fi
 
     local body_tmp url
@@ -461,6 +512,7 @@ send_one() {
         tail -n +2 "$file"
     } > "$sent_dir/$id.$(date +%Y%m%d%H%M%S).md"
     rm -f "$file"
+    drop_snapshot "$repo" "$branch"
 
     echo "    ✓ $url"
 }
