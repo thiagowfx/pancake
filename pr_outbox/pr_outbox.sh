@@ -69,6 +69,19 @@ PREREQUISITES:
     - 'git' must be installed
     - 'gh' must be installed and authenticated (only for 'send')
 
+AGENTS:
+    One 'add' call queues a branch with its title and body. No network.
+    Stdout is the draft path only; messages go to stderr.
+
+        $cmd add -t "flip: add maple syrup" -F - <<'MD'
+        ## Why
+
+        Pancakes need syrup.
+        MD
+
+    Quote the heredoc delimiter, so the shell keeps backticks and \$ as is.
+    Run 'add' again to revise: only the fields you pass change.
+
 EXAMPLES:
     $cmd                                  See what is queued
     $cmd add                              Queue the current branch

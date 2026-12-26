@@ -77,11 +77,21 @@ Pancakes need syrup.
 Ate one.
 ```
 
-Edit it by hand, or let an LLM agent fill it in. `add` prints the path on stdout (messages go to stderr), so an agent can write the body straight into the file, or pipe it in:
+Edit it by hand, or let an LLM agent fill it in. One `add` call sets the title and the body. `add` prints the path on stdout (messages go to stderr), so an agent can also write the body straight into the file later.
 
 ```bash
-agent_writes_body | pr_outbox add -t "flip: add maple syrup" -F -
+pr_outbox add -t "flip: add maple syrup" -F - <<'MD'
+## Why
+
+Pancakes need syrup.
+
+## Verification
+
+Ate one.
+MD
 ```
+
+Quote the heredoc delimiter (`<<'MD'`), so the shell keeps backticks and `$` as is.
 
 Running `add` again updates the draft. Flags you pass replace their fields; the rest stays.
 
