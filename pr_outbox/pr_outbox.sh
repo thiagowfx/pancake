@@ -1,0 +1,569 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+    local cmd
+    cmd=$(basename "$0")
+    cat << EOF
+Usage: $cmd COMMAND [OPTIONS] [DRAFT]
+
+Queue GitHub pull requests now, send them later.
+
+Prepare PR drafts for local branches while offline or outside business
+hours. Send them all at once, or one by one, when it is a good time.
+Preparing a draft never touches the network.
+
+Drafts live in one global outbox, so a single 'send --all' covers every
+repository. A draft is a markdown file: a small header (repo, branch, base,
+remote, draft, title) between '---' lines, then the PR body. Edit it by
+hand, or let an agent write it: 'add' prints its path.
+
+COMMANDS:
+    add [BRANCH]     Create or update the draft for BRANCH (default: current)
+                     and print its path
+    list             List queued drafts
+    show [DRAFT]     Print a draft
+    path [DRAFT]     Print the path of a draft
+    edit [DRAFT]     Open a draft in \$VISUAL / \$EDITOR
+    drop [DRAFT]     Delete a draft
+    send [DRAFT...]  Push the branch and open the PR for each draft
+
+    DRAFT is a draft id (see 'list'), a draft path, or a branch name in
+    the current repository. It defaults to the current branch.
+
+ADD OPTIONS:
+    -t, --title TITLE     PR title (default: first commit subject since base)
+    -F, --body-file FILE  Read the PR body from FILE ('-' for stdin)
+    -b, --base BRANCH     Base branch (default: origin/HEAD, main, or master)
+    -r, --remote REMOTE   Remote to push to (default: origin)
+    -d, --draft           Open the PR as a draft
+        --ready           Open the PR as ready for review (default)
+
+LIST OPTIONS:
+    -q, --quiet           Print draft ids only
+
+SEND OPTIONS:
+    -a, --all             Send every queued draft
+    -i, --interactive     Ask before each draft
+    -n, --dry-run         Show what would happen, change nothing
+    -f, --force           Send outside business hours
+
+GLOBAL OPTIONS:
+    -h, --help            Show this help message and exit
+
+ENVIRONMENT:
+    PR_OUTBOX_DIR         Outbox location
+                          (default: \${XDG_DATA_HOME:-~/.local/share}/pr_outbox)
+    PR_OUTBOX_HOURS       Business hours, local time, end excluded
+                          (default: 09-18)
+    PR_OUTBOX_DAYS        Business days, 1=Monday ... 7=Sunday (default: 1-5)
+
+PREREQUISITES:
+    - 'git' must be installed
+    - 'gh' must be installed and authenticated (only for 'send')
+
+EXAMPLES:
+    $cmd add                              Queue the current branch
+    $cmd add -t "Add maple syrup" -F -    Queue it, body from stdin
+    $cmd add pancake/flip -b develop -d   Queue another branch as a draft PR
+    $cmd list                             See what is queued
+    $cmd send -n --all                    Rehearse sending everything
+    $cmd send --all                       Send everything
+    $cmd send -i --all                    Send one by one, with a prompt
+    $cmd send thiagowfx__pancake__pancake~flip
+                                          Send one draft by id
+
+EXIT CODES:
+    0    Success
+    1    Error, or at least one draft failed to send
+    2    Usage error
+EOF
+}
+
+die() {
+    echo "Error: $*" >&2
+    exit 1
+}
+
+usage_error() {
+    echo "Error: $*" >&2
+    echo "Run '$(basename "$0") --help' for usage." >&2
+    exit 2
+}
+
+need_value() {
+    [[ $2 -ge 2 ]] || usage_error "$1 needs a value"
+}
+
+check_dependencies() {
+    local dep
+    for dep in "$@"; do
+        command -v "$dep" &> /dev/null || die "Missing required dependency: $dep"
+    done
+}
+
+outbox_dir() {
+    echo "${PR_OUTBOX_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/pr_outbox}"
+}
+
+# Main checkout of the current repository, so that all worktrees of one repo
+# share their drafts.
+repo_root() {
+    local common
+    common=$(git rev-parse --path-format=absolute --git-common-dir 2> /dev/null) \
+        || die "Not inside a git repository"
+    if [[ $(basename "$common") == ".git" ]]; then
+        dirname "$common"
+    else
+        echo "$common"
+    fi
+}
+
+current_branch() {
+    git symbolic-ref --quiet --short HEAD 2> /dev/null \
+        || die "HEAD is detached; name the branch explicitly"
+}
+
+# owner__name from the origin URL, else the directory name.
+repo_slug() {
+    local url rest
+    url=$(git -C "$1" remote get-url origin 2> /dev/null || true)
+    if [[ -z $url ]]; then
+        basename "$1"
+        return
+    fi
+    url=${url%/}
+    url=${url%.git}
+    rest=${url%/*}
+    echo "${rest##*[/:]}__${url##*/}"
+}
+
+# '~' is not valid in git ref names, so it cannot collide with a branch.
+draft_id() {
+    echo "$(repo_slug "$1")__${2//\//\~}"
+}
+
+default_base() {
+    local ref b
+    ref=$(git -C "$1" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2> /dev/null || true)
+    if [[ -n $ref ]]; then
+        echo "${ref#*/}"
+        return
+    fi
+    for b in main master; do
+        if git -C "$1" show-ref --verify --quiet "refs/heads/$b"; then
+            echo "$b"
+            return
+        fi
+    done
+    echo "main"
+}
+
+default_title() {
+    local repo=$1 branch=$2 base=$3 remote=$4 range subjects
+    if git -C "$repo" rev-parse --verify --quiet "refs/remotes/$remote/$base" > /dev/null; then
+        range="$remote/$base..$branch"
+    else
+        range="$base..$branch"
+    fi
+    subjects=$(git -C "$repo" log --reverse --format=%s "$range" 2> /dev/null || true)
+    echo "${subjects%%$'\n'*}"
+}
+
+get_field() {
+    awk -v key="$2" '
+        NR == 1 { if ($0 != "---") exit; next }
+        $0 == "---" { exit }
+        {
+            i = index($0, ":")
+            if (i && substr($0, 1, i - 1) == key) {
+                v = substr($0, i + 1)
+                sub(/^[ \t]+/, "", v)
+                print v
+                exit
+            }
+        }' "$1"
+}
+
+# Everything after the closing '---', without leading blank lines.
+get_body() {
+    awk 'f == 2 { print; next } $0 == "---" { f++ }' "$1" | sed '/./,$!d'
+}
+
+write_draft() {
+    local file=$1 repo=$2 branch=$3 base=$4 remote=$5 draft=$6 title=$7 body_file=$8
+    {
+        echo "---"
+        echo "repo: $repo"
+        echo "branch: $branch"
+        echo "base: $base"
+        echo "remote: $remote"
+        echo "draft: $draft"
+        echo "title: $title"
+        echo "---"
+        echo
+        cat "$body_file"
+    } > "$file"
+}
+
+resolve_draft() {
+    local arg=${1:-} dir repo branch file
+    dir=$(outbox_dir)
+    if [[ -n $arg && -f "$dir/$arg.md" ]]; then
+        echo "$dir/$arg.md"
+        return
+    fi
+    if [[ -n $arg && $arg == *.md && -f $arg ]]; then
+        echo "$arg"
+        return
+    fi
+    repo=$(repo_root)
+    if [[ -n $arg ]]; then
+        branch=$arg
+    else
+        branch=$(current_branch)
+    fi
+    file="$dir/$(draft_id "$repo" "$branch").md"
+    [[ -f $file ]] || die "No draft for '$branch' in $repo"
+    echo "$file"
+}
+
+cmd_add() {
+    local branch="" base="" title="" body_src="" remote="" draft=""
+    local set_title=0 set_body=0
+
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            -t | --title) need_value "$1" $#; title=$2; set_title=1; shift 2 ;;
+            -F | --body-file) need_value "$1" $#; body_src=$2; set_body=1; shift 2 ;;
+            -b | --base) need_value "$1" $#; base=$2; shift 2 ;;
+            -r | --remote) need_value "$1" $#; remote=$2; shift 2 ;;
+            -d | --draft) draft=true; shift ;;
+            --ready) draft=false; shift ;;
+            -*) usage_error "Unknown option for add: $1" ;;
+            *)
+                [[ -z $branch ]] || usage_error "Unexpected argument: $1"
+                branch=$1
+                shift
+                ;;
+        esac
+    done
+
+    local repo dir id file
+    repo=$(repo_root)
+    if [[ -z $branch ]]; then
+        branch=$(current_branch)
+    fi
+    git -C "$repo" show-ref --verify --quiet "refs/heads/$branch" \
+        || die "No local branch '$branch' in $repo"
+    [[ $title != *$'\n'* ]] || die "Title must be a single line"
+
+    dir=$(outbox_dir)
+    mkdir -p "$dir"
+    id=$(draft_id "$repo" "$branch")
+    file="$dir/$id.md"
+
+    local body_tmp
+    body_tmp=$(mktemp)
+    # shellcheck disable=SC2064 # expand now: the variable is local
+    trap "rm -f '$body_tmp'" EXIT
+
+    if [[ $set_body -eq 1 ]]; then
+        if [[ $body_src == "-" ]]; then
+            cat > "$body_tmp"
+        else
+            [[ -f $body_src ]] || die "No such file: $body_src"
+            cat "$body_src" > "$body_tmp"
+        fi
+    elif [[ -f $file ]]; then
+        get_body "$file" > "$body_tmp"
+    fi
+
+    if [[ -f $file ]]; then
+        base=${base:-$(get_field "$file" base)}
+        remote=${remote:-$(get_field "$file" remote)}
+        draft=${draft:-$(get_field "$file" draft)}
+        [[ $set_title -eq 1 ]] || title=$(get_field "$file" title)
+    fi
+    base=${base:-$(default_base "$repo")}
+    remote=${remote:-origin}
+    draft=${draft:-false}
+    [[ $branch != "$base" ]] || die "Branch '$branch' is the base branch"
+    if [[ $set_title -eq 0 && -z $title ]]; then
+        title=$(default_title "$repo" "$branch" "$base" "$remote")
+    fi
+
+    local verb="Queued"
+    [[ ! -f $file ]] || verb="Updated"
+    write_draft "$file" "$repo" "$branch" "$base" "$remote" "$draft" "$title" "$body_tmp"
+
+    echo "$verb $id" >&2
+    echo "$file"
+}
+
+cmd_list() {
+    local quiet=0
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            -q | --quiet) quiet=1; shift ;;
+            *) usage_error "Unknown argument for list: $1" ;;
+        esac
+    done
+
+    local dir file id title flag
+    local count=0
+    dir=$(outbox_dir)
+    shopt -s nullglob
+    for file in "$dir"/*.md; do
+        count=$((count + 1))
+        id=$(basename "$file" .md)
+        if [[ $quiet -eq 1 ]]; then
+            echo "$id"
+            continue
+        fi
+        title=$(get_field "$file" title)
+        flag=""
+        [[ $(get_field "$file" draft) != "true" ]] || flag="  [draft]"
+        echo "● $id"
+        echo "    $(get_field "$file" branch) → $(get_field "$file" base)$flag"
+        echo "    ${title:-(no title)}"
+    done
+    shopt -u nullglob
+
+    if [[ $count -eq 0 && $quiet -eq 0 ]]; then
+        echo "Outbox is empty."
+    fi
+}
+
+single_draft_arg() {
+    [[ $# -le 1 ]] || usage_error "Expected at most one draft"
+    [[ ${1:-} != -* ]] || usage_error "Unknown option: $1"
+}
+
+cmd_show() {
+    single_draft_arg "$@"
+    local file
+    file=$(resolve_draft "${1:-}")
+    cat "$file"
+}
+
+cmd_path() {
+    single_draft_arg "$@"
+    resolve_draft "${1:-}"
+}
+
+cmd_edit() {
+    single_draft_arg "$@"
+    local file
+    file=$(resolve_draft "${1:-}")
+    "${VISUAL:-${EDITOR:-vi}}" "$file"
+}
+
+cmd_drop() {
+    single_draft_arg "$@"
+    local file
+    file=$(resolve_draft "${1:-}")
+    rm -f "$file"
+    echo "Dropped $(basename "$file" .md)"
+}
+
+parse_range() {
+    local name=$1 value=$2
+    [[ $value =~ ^[0-9]{1,2}-[0-9]{1,2}$ ]] || die "$name must look like 09-18, got '$value'"
+}
+
+within_business_hours() {
+    local hours=${PR_OUTBOX_HOURS:-09-18} days=${PR_OUTBOX_DAYS:-1-5}
+    parse_range PR_OUTBOX_HOURS "$hours"
+    parse_range PR_OUTBOX_DAYS "$days"
+
+    local hour day
+    hour=$((10#$(date +%H)))
+    day=$(date +%u)
+    ((day >= 10#${days%-*} && day <= 10#${days#*-})) || return 1
+    ((hour >= 10#${hours%-*} && hour < 10#${hours#*-})) || return 1
+}
+
+# Return codes: 0 sent, 1 failed, 2 skipped, 3 quit.
+send_one() {
+    local file=$1 interactive=$2 dry_run=$3
+    local id repo branch base remote draft title
+    id=$(basename "$file" .md)
+    repo=$(get_field "$file" repo)
+    branch=$(get_field "$file" branch)
+    base=$(get_field "$file" base)
+    remote=$(get_field "$file" remote)
+    draft=$(get_field "$file" draft)
+    title=$(get_field "$file" title)
+    remote=${remote:-origin}
+
+    echo "● $id"
+    echo "    $branch → $base: ${title:-(no title)}"
+
+    if [[ -z $repo || -z $branch || -z $base ]]; then
+        echo "    ✗ Draft header needs repo, branch, and base"
+        return 1
+    fi
+    if [[ -z $title ]]; then
+        echo "    ✗ Empty title; run: $(basename "$0") edit $id"
+        return 1
+    fi
+    if [[ ! -d $repo ]]; then
+        echo "    ✗ Repository not found: $repo"
+        return 1
+    fi
+    if ! git -C "$repo" show-ref --verify --quiet "refs/heads/$branch"; then
+        echo "    ✗ No local branch '$branch' in $repo"
+        return 1
+    fi
+
+    local gh_args=(pr create --head "$branch" --base "$base" --title "$title")
+    [[ $draft != "true" ]] || gh_args+=(--draft)
+
+    if [[ $dry_run -eq 1 ]]; then
+        echo "    would run: git -C $(printf '%q' "$repo") push -u $remote $branch"
+        echo "    would run: gh $(printf '%q ' "${gh_args[@]}")--body-file <body>"
+        return 0
+    fi
+
+    if [[ $interactive -eq 1 ]]; then
+        local answer=""
+        read -r -p "    Send? [y/N/q] " answer || true
+        case $answer in
+            y | Y | yes) ;;
+            q | Q) return 3 ;;
+            *) echo "    - Skipped"; return 2 ;;
+        esac
+    fi
+
+    if ! git -C "$repo" push --quiet -u "$remote" "$branch"; then
+        echo "    ✗ Push failed"
+        return 1
+    fi
+
+    local body_tmp url
+    body_tmp=$(mktemp)
+    get_body "$file" > "$body_tmp"
+    if ! url=$(cd "$repo" && gh "${gh_args[@]}" --body-file "$body_tmp"); then
+        rm -f "$body_tmp"
+        echo "    ✗ gh pr create failed; the draft stays queued"
+        return 1
+    fi
+    rm -f "$body_tmp"
+
+    local sent_dir
+    sent_dir="$(outbox_dir)/sent"
+    mkdir -p "$sent_dir"
+    {
+        echo "---"
+        echo "url: $url"
+        echo "sent: $(date '+%Y-%m-%d %H:%M %z')"
+        tail -n +2 "$file"
+    } > "$sent_dir/$id.$(date +%Y%m%d%H%M%S).md"
+    rm -f "$file"
+
+    echo "    ✓ $url"
+}
+
+cmd_send() {
+    local all=0 interactive=0 dry_run=0 force=0
+    local targets=()
+
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            -a | --all) all=1; shift ;;
+            -i | --interactive) interactive=1; shift ;;
+            -n | --dry-run) dry_run=1; shift ;;
+            -f | --force) force=1; shift ;;
+            -*) usage_error "Unknown option for send: $1" ;;
+            *) targets+=("$1"); shift ;;
+        esac
+    done
+
+    if [[ $all -eq 1 && ${#targets[@]} -gt 0 ]]; then
+        usage_error "Use either --all or draft names, not both"
+    fi
+
+    if [[ $force -eq 0 && $dry_run -eq 0 ]] && ! within_business_hours; then
+        die "It is $(date '+%a %H:%M'), outside business hours" \
+            "(days ${PR_OUTBOX_DAYS:-1-5}, hours ${PR_OUTBOX_HOURS:-09-18})." \
+            "The drafts stay queued. Use --force to send anyway."
+    fi
+
+    [[ $dry_run -eq 1 ]] || check_dependencies gh
+
+    local files=() file target
+    if [[ $all -eq 1 ]]; then
+        shopt -s nullglob
+        files=("$(outbox_dir)"/*.md)
+        shopt -u nullglob
+        if [[ ${#files[@]} -eq 0 ]]; then
+            echo "Outbox is empty."
+            return 0
+        fi
+    elif [[ ${#targets[@]} -eq 0 ]]; then
+        file=$(resolve_draft "")
+        files=("$file")
+    else
+        for target in "${targets[@]}"; do
+            file=$(resolve_draft "$target")
+            files+=("$file")
+        done
+    fi
+
+    local sent=0 failed=0 skipped=0 rc
+    for file in "${files[@]}"; do
+        rc=0
+        send_one "$file" "$interactive" "$dry_run" || rc=$?
+        case $rc in
+            0) sent=$((sent + 1)) ;;
+            2) skipped=$((skipped + 1)) ;;
+            3) break ;;
+            *) failed=$((failed + 1)) ;;
+        esac
+    done
+
+    echo
+    if [[ $dry_run -eq 1 ]]; then
+        echo "Dry run: $sent ready, $failed with problems."
+    else
+        echo "Sent: $sent, failed: $failed, skipped: $skipped."
+    fi
+    [[ $failed -eq 0 ]]
+}
+
+main() {
+    if [[ $# -eq 0 ]]; then
+        usage >&2
+        exit 2
+    fi
+
+    local command=$1
+    shift
+    case $command in
+        -h | --help | help) usage; exit 0 ;;
+    esac
+
+    local arg
+    for arg in "$@"; do
+        if [[ $arg == "-h" || $arg == "--help" ]]; then
+            usage
+            exit 0
+        fi
+    done
+
+    check_dependencies git
+
+    case $command in
+        add) cmd_add "$@" ;;
+        list | ls) cmd_list "$@" ;;
+        show) cmd_show "$@" ;;
+        path) cmd_path "$@" ;;
+        edit) cmd_edit "$@" ;;
+        drop | rm) cmd_drop "$@" ;;
+        send) cmd_send "$@" ;;
+        *) usage_error "Unknown command: $command" ;;
+    esac
+}
+
+main "$@"

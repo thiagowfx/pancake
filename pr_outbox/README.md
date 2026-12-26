@@ -1,0 +1,111 @@
+# pr_outbox
+
+Queue GitHub pull requests now, send them later.
+
+Prepare PR drafts for local branches while offline, on a weekend, or at 2am. Send them all at once, or one by one, during business hours. Preparing a draft never touches the network.
+
+## Usage
+
+```bash
+pr_outbox COMMAND [OPTIONS] [DRAFT]
+```
+
+## Commands
+
+- `add [BRANCH]`: Create or update the draft for `BRANCH` (default: current) and print its path
+- `list`: List queued drafts (`-q` for ids only)
+- `show [DRAFT]`: Print a draft
+- `path [DRAFT]`: Print the path of a draft
+- `edit [DRAFT]`: Open a draft in `$VISUAL` / `$EDITOR`
+- `drop [DRAFT]`: Delete a draft
+- `send [DRAFT...]`: Push the branch and open the PR for each draft
+
+`DRAFT` is a draft id (see `list`), a draft path, or a branch name in the current repository. It defaults to the current branch.
+
+## Options
+
+`add`:
+
+- `-t, --title TITLE`: PR title (default: first commit subject since base)
+- `-F, --body-file FILE`: Read the PR body from `FILE` (`-` for stdin)
+- `-b, --base BRANCH`: Base branch (default: `origin/HEAD`, `main`, or `master`)
+- `-r, --remote REMOTE`: Remote to push to (default: `origin`)
+- `-d, --draft` / `--ready`: Open the PR as a draft, or as ready for review (default)
+
+`send`:
+
+- `-a, --all`: Send every queued draft
+- `-i, --interactive`: Ask before each draft (`y`, `N`, or `q` to stop)
+- `-n, --dry-run`: Show what would happen, change nothing
+- `-f, --force`: Send outside business hours
+
+## Business hours
+
+`send` refuses to run outside business hours, so a late-night session does not ping reviewers. The drafts stay queued. `--dry-run` and `--force` skip the check.
+
+- `PR_OUTBOX_HOURS`: local hours, end excluded (default: `09-18`)
+- `PR_OUTBOX_DAYS`: ISO weekdays, `1`=Monday ... `7`=Sunday (default: `1-5`)
+
+## Drafts
+
+All drafts live in one global outbox, `${XDG_DATA_HOME:-~/.local/share}/pr_outbox/` (override with `PR_OUTBOX_DIR`). One `send --all` covers every repository. Drafts from any worktree of a repository map to its main checkout.
+
+A draft is a markdown file: a small header, then the PR body.
+
+```markdown
+---
+repo: /Users/stack/src/github.com/sweet/syrup
+branch: pancake/flip
+base: main
+remote: origin
+draft: false
+title: flip: add maple syrup
+---
+
+## Why
+
+Pancakes need syrup.
+
+## Verification
+
+Ate one.
+```
+
+Edit it by hand, or let an LLM agent fill it in. `add` prints the path on stdout (messages go to stderr), so an agent can write the body straight into the file, or pipe it in:
+
+```bash
+agent_writes_body | pr_outbox add -t "flip: add maple syrup" -F -
+```
+
+Running `add` again updates the draft. Flags you pass replace their fields; the rest stays.
+
+After a successful send, the draft moves to `sent/` with the PR URL and the send time. If `git push` or `gh pr create` fails, the draft stays queued.
+
+## Examples
+
+```bash
+# Saturday night: queue two branches
+pr_outbox add -t "flip: add maple syrup" -F body.md
+pr_outbox add waffle/grid -d
+
+# See what is queued
+% pr_outbox list
+● sweet__syrup__pancake~flip
+    pancake/flip → main
+    flip: add maple syrup
+● sweet__syrup__waffle~grid
+    waffle/grid → main  [draft]
+    waffle: square holes
+
+# Monday morning: rehearse, then send them all
+pr_outbox send -n --all
+pr_outbox send --all
+
+# Or one at a time
+pr_outbox send -i --all
+```
+
+## Prerequisites
+
+- `git`
+- `gh`, authenticated (only for `send`)

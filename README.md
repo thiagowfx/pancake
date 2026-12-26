@@ -59,6 +59,7 @@ Releases follow calendar versioning ([calver](https://calver.org/) – `YYYY.MM.
 - **[op_login_all](op_login_all/)** - Automatically log into all your 1Password accounts
 - **[pdf_password_remove](pdf_password_remove/)** - Remove password protection from PDF files
 - **[pr_dash](pr_dash/)** - TUI dashboard for your open GitHub pull requests
+- **[pr_outbox](pr_outbox/)** - Queue GitHub pull requests offline or after hours, send them during business hours
 - **[radio](radio/)** - Stream internet radio stations using available media players
 - **[randwords](randwords/)** - Generate random word combinations similar to Docker container names
 - **[retry](retry/)** - Execute a command repeatedly until it succeeds or its output changes
@@ -96,6 +97,9 @@ spawn "make -j8 && notify -s 'Build done' || notify -s Basso 'Build failed'"
 
 # Generate a random branch name for throwaway work
 git checkout -b "exp/$(randwords)"
+
+# Wait for internet to come back, then send the PRs queued offline
+retry -i 60 is_online -q && pr_outbox send --all
 
 # Kill whatever is hogging a port, then start your own server
 murder -f :8080 && http_server
