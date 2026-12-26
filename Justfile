@@ -63,8 +63,9 @@ update:
     git pull --rebase
 
     if [[ "$OSTYPE" == "darwin"* ]]; then
-        brew update
-        brew upgrade -y pancake
+        tap_repo="$(brew --repository thiagowfx/pancake)"
+        git -C "$tap_repo" pull --ff-only
+        HOMEBREW_NO_AUTO_UPDATE=1 brew upgrade -y pancake
     elif grep -qi "alpine" /etc/os-release 2>/dev/null; then
         abuild checksum
         abuild -r
