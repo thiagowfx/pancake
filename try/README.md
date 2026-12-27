@@ -38,7 +38,7 @@ try --all              # Browse human and agent workspaces together
 
 ## Configuration
 
-Two workspace trees exist: a human tree (default `~/workspace/tries`) and an agent tree (default `~/workspace/tries-ai`). Set custom paths:
+Two workspace trees exist: a human tree (default `~/tries/me`) and an agent tree (default `~/tries/ai`). Set custom paths:
 
 ```bash
 export TRY_PATH="$HOME/my-workspaces"

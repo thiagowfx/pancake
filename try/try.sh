@@ -21,8 +21,8 @@ OPTIONS:
     --no-ai            Use the human workspace tree (the default; cancels --ai)
 
 ENVIRONMENT:
-    TRY_PATH           Base path for human workspaces (default: ~/workspace/tries)
-    TRY_AI_PATH        Base path for agent workspaces (default: ~/workspace/tries-ai)
+    TRY_PATH           Base path for human workspaces (default: ~/tries/me)
+    TRY_AI_PATH        Base path for agent workspaces (default: ~/tries/ai)
 
 AGENT TREE:
     The agent tree is never used by default. Agents and users opt in with
@@ -333,8 +333,8 @@ delete_workspace() {
 }
 
 main() {
-    local human_base="${TRY_PATH:-$HOME/workspace/tries}"
-    local ai_base="${TRY_AI_PATH:-$HOME/workspace/tries-ai}"
+    local human_base="${TRY_PATH:-$HOME/tries/me}"
+    local ai_base="${TRY_AI_PATH:-$HOME/tries/ai}"
     local tries_path=""
     local path_flag=""
     local force_mode=""
