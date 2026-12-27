@@ -46,9 +46,21 @@ release TAG="":
         exit 1
     fi
 
-    # Create and push tag
+    if [[ -n "$(git status --porcelain)" ]]; then
+        echo "Error: working tree is not clean"
+        exit 1
+    fi
+
+    # The Formula sha256 depends on the tag tarball, so only release.yml can
+    # bump it. The APKBUILD has no checksums, so bump it before the tag.
+    sed -i.bak "s|^pkgver=.*|pkgver=${version}|" APKBUILD
+    rm APKBUILD.bak
+    if ! git diff --quiet APKBUILD; then
+        git commit -m "chore: bump APKBUILD to ${version}" APKBUILD
+    fi
+
     git tag "${version}"
-    git push origin "${version}"
+    git push --atomic origin HEAD "${version}"
 
     echo "✓ Tag ${version} created and pushed"
     echo "✓ GitHub Actions will update the formula automatically"
