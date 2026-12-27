@@ -30,6 +30,7 @@ try -p ~/projects      # Use custom workspace path
 try -l                 # List all workspaces
 try --ai               # Use the agent workspace tree
 try --all              # Browse human and agent workspaces together
+cd "$(try -P react)"   # Enter a workspace in the current shell (no subshell)
 ```
 
 ## Prerequisites
@@ -83,6 +84,24 @@ try --list
 
 # List workspaces in custom directory
 try --list -p /tmp/experiments
+```
+
+## Shell integration
+
+By default, `try` spawns a new shell in the workspace, and `exit` returns to the previous one. Use `-P` / `--print` to print the workspace path instead and stay in the current shell. All other output goes to stderr, so `$(...)` captures only the path:
+
+```bash
+cd "$(try -P pancake)"
+```
+
+Wrap it in a function in `.bashrc` or `.zshrc`:
+
+```bash
+t() { local d; d=$(try -P "$@") && cd "$d"; }
+
+t              # Pick a workspace with fzf, then cd into it
+t +waffles     # Create a workspace, then cd into it
+t --ai syrup   # Same, in the agent tree
 ```
 
 ## Behavior

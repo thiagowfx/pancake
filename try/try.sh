@@ -17,6 +17,7 @@ OPTIONS:
     -a, --all          Browse both the human and agent trees (agent entries tagged [ai])
     -p, --path PATH    Set base path for workspaces (overrides everything)
     -d, --delete NAME  Delete a workspace matching NAME
+    -P, --print        Print the workspace path instead of spawning a shell
     --ai               Use the agent workspace tree instead of the human tree
     --no-ai            Use the human workspace tree (the default; cancels --ai)
 
@@ -50,6 +51,7 @@ EXAMPLES:
     $cmd -l              List all workspaces
     $cmd --ai            Use the agent workspace tree
     $cmd --all           Browse human and agent workspaces together
+    cd "\$($cmd -P react)"  Enter a workspace in the current shell (no subshell)
 
 PREREQUISITES:
     - fzf (for fuzzy finding)
@@ -205,20 +207,29 @@ create_new_workspace() {
         mkdir -p "$full_path" || return 1
     fi
 
-    # Change to the directory and spawn a shell
-    if cd "$full_path" 2>/dev/null; then
-        # Record in zoxide if available
-        if command -v zoxide &> /dev/null; then
-            zoxide add "$full_path"
-        fi
-        # Successfully changed directory - spawn a new shell
-        emit_osc7 "$full_path"
-        "${SHELL:-/bin/bash}"
-        return 0
-    else
+    enter_workspace "$full_path"
+}
+
+# Spawn a shell in the workspace, or print its path to fd 3 in --print mode.
+enter_workspace() {
+    local full_path="$1"
+
+    if ! cd "$full_path" 2>/dev/null; then
         echo "Error: Failed to change to directory: $full_path"
         return 1
     fi
+
+    if command -v zoxide &> /dev/null; then
+        zoxide add "$full_path"
+    fi
+
+    if [[ "$print_mode" == true ]]; then
+        printf '%s\n' "$full_path" >&3
+        return 0
+    fi
+
+    emit_osc7 "$full_path"
+    "${SHELL:-/bin/bash}"
 }
 
 delete_workspace() {
@@ -343,6 +354,7 @@ main() {
     local list_mode=false
     local delete_name=""
     local delete_cwd=false
+    print_mode=false
 
     # Parse options
     while [[ $# -gt 0 ]]; do
@@ -353,6 +365,10 @@ main() {
                 ;;
             -a | --all)
                 all_mode=true
+                shift
+                ;;
+            -P | --print)
+                print_mode=true
                 shift
                 ;;
             --ai)
@@ -464,6 +480,12 @@ main() {
         check_dependencies
         delete_workspace "$delete_name" "${sources[@]}"
         exit $?
+    fi
+
+    # In --print mode, stdout carries only the final path (via fd 3), so
+    # $(try -P ...) captures nothing else. All other output goes to stderr.
+    if [[ "$print_mode" == true ]]; then
+        exec 3>&1 1>&2
     fi
 
     # If search_term starts with +, create new workspace
@@ -580,20 +602,7 @@ main() {
         return 1
     }
 
-    # Change to the directory and spawn a shell
-    if cd "$full_path" 2>/dev/null; then
-        # Record in zoxide if available
-        if command -v zoxide &> /dev/null; then
-            zoxide add "$full_path"
-        fi
-        # Successfully changed directory - spawn a new shell
-        emit_osc7 "$full_path"
-        "${SHELL:-/bin/bash}"
-        return 0
-    else
-        echo "Error: Failed to change to directory: $full_path"
-        return 1
-    fi
+    enter_workspace "$full_path"
 }
 
 # Only run main if not being sourced
