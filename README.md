@@ -6,6 +6,7 @@
 
 <!-- BEGIN mdsh -->
 - [![](https://github.com/thiagowfx/pancake/actions/workflows/ls-lint.yml/badge.svg?branch=master)](https://github.com/thiagowfx/pancake/actions/workflows/ls-lint.yml)
+- [![](https://github.com/thiagowfx/pancake/actions/workflows/man.yml/badge.svg?branch=master)](https://github.com/thiagowfx/pancake/actions/workflows/man.yml)
 - [![](https://github.com/thiagowfx/pancake/actions/workflows/prek-autoupdate.yml/badge.svg?branch=master)](https://github.com/thiagowfx/pancake/actions/workflows/prek-autoupdate.yml)
 - [![](https://github.com/thiagowfx/pancake/actions/workflows/prek.yml/badge.svg?branch=master)](https://github.com/thiagowfx/pancake/actions/workflows/prek.yml)
 - [![](https://github.com/thiagowfx/pancake/actions/workflows/release.yml/badge.svg)](https://github.com/thiagowfx/pancake/actions/workflows/release.yml)

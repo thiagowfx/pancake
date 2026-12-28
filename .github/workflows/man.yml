@@ -1,0 +1,30 @@
+name: man
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+
+jobs:
+  freshness:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+          # just man derives the version from the latest git tag
+          fetch-depth: 0
+      - uses: extractions/setup-just@e33e0265a09d6d736e2ee1e0eb685ef1de4669ff # v3
+        with:
+          just-version: "1.58.0"
+      - run: sudo apt-get update && sudo apt-get install -y help2man
+      - name: Check man pages are fresh
+        run: |
+          just man
+          git diff --exit-code man/ || {
+              echo "::error::man/ is stale; run 'just man' and commit the result"
+              exit 1
+          }

@@ -11,6 +11,14 @@ man VERSION="":
         version=$(git describe --tags --abbrev=0 2>/dev/null || echo "HEAD")
     fi
 
+    # Pin the .TH date to the version month: deterministic output lets CI
+    # fail on stale pages without false positives at month boundaries
+    th_date=""
+    if [[ "$version" =~ ^([0-9]{4})\.([0-9]{2})\. ]]; then
+        months=(unused January February March April May June July August September October November December)
+        th_date="${months[10#${BASH_REMATCH[2]}]} ${BASH_REMATCH[1]}"
+    fi
+
     mkdir -p man
     # help2man derives the page name from argv[0], so invoke each script
     # through a symlink that uses the installed command name
@@ -25,6 +33,10 @@ man VERSION="":
             --output="man/${cmd}.1" \
             --name="$cmd" \
             "$tmpdir/$cmd"
+        if [[ -n "$th_date" ]]; then
+            sed -i.bak -E "s|^(\.TH [^ ]+ \"[^\"]*\") \"[^\"]*\"|\1 \"$th_date\"|" "man/${cmd}.1"
+            rm "man/${cmd}.1.bak"
+        fi
     done
     echo "✓ Generated man pages (version ${version})"
 

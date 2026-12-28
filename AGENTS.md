@@ -11,5 +11,5 @@
 - Every script must be added to both @Formula/pancake.rb and @APKBUILD.
 - Keep the number of dependencies low
 - Ensure @README.md has a brief summary of all tools checked into the repo.
-- Man pages are pre-generated into man/ with `just man` (uses help2man) and regenerated on every release.
+- Man pages are pre-generated into man/ with `just man` (uses help2man) and regenerated on every release. CI (man.yml) fails when man/ is stale.
 - Releases: Use `just release` to create and push a new release tag.
