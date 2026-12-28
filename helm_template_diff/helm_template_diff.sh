@@ -297,15 +297,15 @@ fallback_to_source_diff() {
 }
 
 main() {
-    check_dependencies
-    validate_git_repo
-
     # Save original directory
     local original_dir
     original_dir=$(pwd)
 
-    # Parse arguments
+    # Parse arguments first so -h/--help works without dependencies installed
     parse_args "$@"
+
+    check_dependencies
+    validate_git_repo
 
     if [[ ${#HELM_ARGS[@]} -eq 0 ]]; then
         echo "Error: No helm template arguments provided" >&2
