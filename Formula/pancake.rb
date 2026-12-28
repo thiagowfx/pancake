@@ -5,8 +5,6 @@ class Pancake < Formula
   sha256 "59d28a82d0182ac9174d17e77030528f57d41ed18bcf919ffc41805ed6441de7"
   head "https://github.com/thiagowfx/pancake.git", branch: "master"
 
-  depends_on "help2man" => :build
-
   # Script definitions: [directory, script_file, command_name]
   SCRIPTS = [
     # keep-sorted start
@@ -54,13 +52,8 @@ class Pancake < Formula
       end
     end
 
-    # Generate and install man pages
-    SCRIPTS.each do |_, _, command|
-      system "help2man", "--no-info", "--no-discard-stderr",
-             "--version-string=#{version}", "--output=#{command}.1",
-             "--name=#{command}", bin/command
-      man1.install "#{command}.1"
-    end
+    # Man pages are pre-generated into man/ (see `just man`)
+    man1.install Dir["man/*.1"]
   end
 
   test do

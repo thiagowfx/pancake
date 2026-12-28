@@ -7,7 +7,6 @@ url="https://github.com/thiagowfx/pancake"
 arch="noarch"
 license="BSD-2-Clause"
 depends="bash"
-makedepends="help2man"
 subpackages="$pkgname-doc"
 source="$pkgname-$pkgver.tar.gz::https://github.com/thiagowfx/pancake/archive/refs/tags/$pkgver.tar.gz"
 builddir="$srcdir/$pkgname-$pkgver"
@@ -50,18 +49,9 @@ EOF
 
 build() {
 	cd "$builddir"
-	mkdir -p man
 
-	scripts_list | while read -r script_path command; do
-		chmod +x "$script_path"
-		help2man --no-info --no-discard-stderr \
-			--version-string="$pkgver" \
-			--output "man/${command}.1" \
-			--name "$command" \
-			"./$script_path"
-	done
-
-	find man -type f -name '*.1' -exec gzip -9 {} +
+	# Man pages are pre-generated into man/ (see `just man`)
+	gzip -9 man/*.1
 }
 
 check() {

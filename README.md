@@ -111,5 +111,6 @@ murder -f :8080 && http_server
 2. Include `-h`/`--help` support with usage, examples, and exit codes
 3. Add the script to both `Formula/pancake.rb` and `APKBUILD`
 4. Update the Tools section in this README
-5. Run `prek run --all-files` before committing
+5. Run `just man` to regenerate the man pages in `man/`
+6. Run `prek run --all-files` before committing
 6. Keep dependencies minimal; prefer POSIX-ish tools

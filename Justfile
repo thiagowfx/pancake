@@ -1,6 +1,34 @@
 exec TOOL="" *args:
     @exec {{ TOOL }}/{{ TOOL }}.sh {{ args }}
 
+# Regenerate man pages into man/ (requires help2man)
+man VERSION="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    version="{{ VERSION }}"
+    if [[ -z "$version" ]]; then
+        version=$(git describe --tags --abbrev=0 2>/dev/null || echo "HEAD")
+    fi
+
+    mkdir -p man
+    # help2man derives the page name from argv[0], so invoke each script
+    # through a symlink that uses the installed command name
+    tmpdir=$(mktemp -d)
+    trap 'rm -rf "$tmpdir"' EXIT
+    grep -oE '\["[a-z_0-9]+", "[a-z_0-9.]+", "[a-z_0-9-]+"\]' Formula/pancake.rb | while IFS= read -r triple; do
+        IFS=, read -r dir file cmd <<< "$(tr -d '[]" ' <<< "$triple")"
+        chmod +x "$dir/$file"
+        ln -sf "$(pwd)/$dir/$file" "$tmpdir/$cmd"
+        help2man --no-info --no-discard-stderr \
+            --version-string="$version" \
+            --output="man/${cmd}.1" \
+            --name="$cmd" \
+            "$tmpdir/$cmd"
+    done
+    echo "✓ Generated man pages (version ${version})"
+
+
 # Release a new version (defaults to today's date in YYYY.MM.DD.N format)
 release TAG="":
     #!/usr/bin/env bash
@@ -58,6 +86,14 @@ release TAG="":
     if ! git diff --quiet APKBUILD; then
         git commit -m "chore: bump APKBUILD to ${version}" APKBUILD
     fi
+    # Bake the release version into the man pages
+    just man "${version}"
+    git add man/
+    if ! git diff --cached --quiet; then
+        git commit -m "chore: regenerate man pages for ${version}"
+    fi
+
+
 
     git tag "${version}"
     git push --atomic origin HEAD "${version}"

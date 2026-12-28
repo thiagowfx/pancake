@@ -76,4 +76,4 @@ repos:
         language: pygrep
         # exclusions: hook definition itself, benign pre-existing uses
         # (Vision framework docs, randwords word list)
-        exclude: '(^\.pre-commit-config\.yaml$|^ocr/(ocr\.sh|README\.md)$|^randwords/randwords\.sh$)'
+        exclude: '(^\.pre-commit-config\.yaml$|^ocr/(ocr\.sh|README\.md)$|^randwords/randwords\.sh$|^man/ocr\.1$)'
