@@ -28,6 +28,9 @@ COMMANDS:
                      and print its path
     list             List queued drafts (default command)
     show [DRAFT]     Print a draft
+    diff [DRAFT]     Diff the queued commits against the base, like the
+                     PR's Files tab. Args after the draft (or '--') pass
+                     through to 'git diff'
     path [DRAFT]     Print the path of a draft
     edit [DRAFT]     Open a draft in the git editor
     drop [DRAFT...]  Delete drafts
@@ -457,6 +460,71 @@ cmd_show() {
     cat "$file"
 }
 
+cmd_diff() {
+    local draft="" passthrough=()
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            -h | --help)
+                usage
+                exit 0
+                ;;
+            --)
+                shift
+                passthrough+=("$@")
+                break
+                ;;
+            -*)
+                passthrough+=("$1")
+                shift
+                ;;
+            *)
+                if [[ -z $draft ]]; then
+                    draft=$1
+                else
+                    passthrough+=("$1")
+                fi
+                shift
+                ;;
+        esac
+    done
+
+    local file repo branch commit base remote
+    file=$(resolve_draft "$draft")
+    repo=$(get_field "$file" repo)
+    branch=$(get_field "$file" branch)
+    commit=$(get_field "$file" commit)
+    base=$(get_field "$file" base)
+    remote=$(get_field "$file" remote)
+    remote=${remote:-origin}
+
+    [[ -n $repo && -n $commit && -n $base ]] \
+        || die "Draft header needs repo, commit, and base"
+    [[ -d $repo ]] || die "Repository not found: $repo"
+
+    # The snapshot ref pins the queued tip, so it survives branch deletion.
+    # A hand-written draft has no snapshot; fall back to the pinned commit.
+    local rev ref
+    ref=$(snapshot_ref "$branch")
+    if [[ -n $branch ]] && git -C "$repo" rev-parse --verify --quiet "$ref" > /dev/null; then
+        rev=$ref
+    elif git -C "$repo" cat-file -e "$commit^{commit}" 2> /dev/null; then
+        rev=$commit
+    else
+        die "Snapshot and commit ${commit:0:7} are gone from $repo. Run 'add' again."
+    fi
+
+    local base_ref
+    if git -C "$repo" rev-parse --verify --quiet "refs/remotes/$remote/$base" > /dev/null; then
+        base_ref="$remote/$base"
+    elif git -C "$repo" rev-parse --verify --quiet "refs/heads/$base" > /dev/null; then
+        base_ref=$base
+    else
+        die "Base '$base' is unknown in $repo (tried '$remote/$base' and '$base')"
+    fi
+
+    git -C "$repo" diff "$base_ref...$rev" "${passthrough[@]}"
+}
+
 cmd_path() {
     single_draft_arg "$@"
     resolve_draft "${1:-}"
@@ -719,11 +787,12 @@ main() {
         add) cmd_add "$@" ;;
         list | ls) cmd_list "$@" ;;
         show) cmd_show "$@" ;;
+        diff) cmd_diff "$@" ;;
         path) cmd_path "$@" ;;
         edit) cmd_edit "$@" ;;
         drop | rm) cmd_drop "$@" ;;
         send) cmd_send "$@" ;;
-        *) usage_error "Unknown command: $command. Commands: add, list, show, path, edit, drop, send." ;;
+        *) usage_error "Unknown command: $command. Commands: add, list, show, diff, path, edit, drop, send." ;;
     esac
 }
 

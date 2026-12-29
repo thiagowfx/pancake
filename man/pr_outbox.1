@@ -32,6 +32,11 @@ List queued drafts (default command)
 show [DRAFT]
 Print a draft
 .TP
+diff [DRAFT]
+Diff the queued commits against the base, like the
+PR's Files tab. Args after the draft (or '\-\-') pass
+through to 'git diff'
+.TP
 path [DRAFT]
 Print the path of a draft
 .TP

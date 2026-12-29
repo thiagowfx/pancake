@@ -17,6 +17,7 @@ With no command, `pr_outbox` lists the queued drafts. Every command accepts `-h`
 - `add [BRANCH]`: Create or update the draft for `BRANCH` (default: current) and print its path
 - `list`: List queued drafts (`-q` for ids only). This is the default command
 - `show [DRAFT]`: Print a draft
+- `diff [DRAFT]`: Diff the queued commits against the base, like the PR's Files tab. Args after the draft (or `--`) pass through to `git diff` (e.g. `pr_outbox diff --stat`)
 - `path [DRAFT]`: Print the path of a draft
 - `edit [DRAFT]`: Open a draft in the git editor (`GIT_EDITOR`, `core.editor`, `VISUAL`, `EDITOR`)
 - `drop [DRAFT...]`: Delete drafts. If one name is wrong, nothing is deleted
@@ -128,7 +129,8 @@ git branch -D pancake/flip    # the draft keeps its snapshot
 
 2 drafts queued. Outside business hours (Mon-Fri 09:00-18:00): 'send' needs --force.
 
-# Monday morning: rehearse, then send them all
+# Inspect the queued changes, then rehearse, then send them all
+pr_outbox diff pancake/flip --stat
 pr_outbox send -n --all
 pr_outbox send --all
 
