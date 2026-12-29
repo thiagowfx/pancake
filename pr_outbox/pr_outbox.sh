@@ -37,7 +37,9 @@ COMMANDS:
     send [DRAFT...]  Push the branch and open the PR for each draft
 
     DRAFT is a draft id (see 'list'), a draft path, or a branch name in
-    the current repository. It defaults to the current branch.
+    the current repository. It defaults to the current branch. With no
+    DRAFT and no draft for the current branch, commands offer an fzf
+    picker over the outbox (needs fzf and a terminal).
 
 ADD OPTIONS:
     -t, --title TITLE     PR title (default: first commit subject since base)
@@ -71,6 +73,7 @@ ENVIRONMENT:
 PREREQUISITES:
     - 'git' must be installed
     - 'gh' must be installed and authenticated (only for 'send')
+    - 'fzf' is optional, for picking a draft interactively
 
 AGENTS:
     One 'add' call queues a branch with its title and body. No network.
@@ -262,6 +265,25 @@ write_draft() {
     } > "$file"
 }
 
+# True when an interactive draft picker can run.
+can_pick() {
+    [[ -t 0 ]] && command -v fzf > /dev/null
+}
+
+# Prints the path of the draft the user picks. Exits quietly on cancel.
+pick_draft() {
+    local dir id
+    dir=$(outbox_dir)
+    shopt -s nullglob
+    local files=("$dir"/*.md)
+    shopt -u nullglob
+    [[ ${#files[@]} -gt 0 ]] || die "Outbox is empty. Queue a branch with '$(basename "$0") add'."
+    id=$(printf '%s\n' "${files[@]##*/}" | sed 's/\.md$//' \
+        | fzf --prompt="draft> " --preview "'$0' show {}") \
+        || exit $?
+    echo "$dir/$id.md"
+}
+
 resolve_draft() {
     local arg=${1:-} dir repo branch file
     dir=$(outbox_dir)
@@ -273,16 +295,26 @@ resolve_draft() {
         echo "$arg"
         return
     fi
+    if [[ -z $arg ]]; then
+        if repo=$(repo_root 2> /dev/null); then
+            branch=$(current_branch)
+            file="$dir/$(draft_id "$repo" "$branch").md"
+            if [[ -f $file ]]; then
+                echo "$file"
+                return
+            fi
+            can_pick || die "No draft for '$branch' in $repo. Queue it with '$(basename "$0") add $branch', or name a draft id from '$(basename "$0") list'."
+        else
+            can_pick || die "Not inside a git repository. Name a draft id from '$(basename "$0") list'."
+        fi
+        pick_draft
+        return
+    fi
     if ! repo=$(repo_root 2> /dev/null); then
         die "Not inside a git repository. Name a draft id from '$(basename "$0") list'."
     fi
-    if [[ -n $arg ]]; then
-        branch=$arg
-    else
-        branch=$(current_branch)
-    fi
-    file="$dir/$(draft_id "$repo" "$branch").md"
-    [[ -f $file ]] || die "No draft for '$branch' in $repo. Queue it with '$(basename "$0") add $branch'."
+    file="$dir/$(draft_id "$repo" "$arg").md"
+    [[ -f $file ]] || die "No draft for '$arg' in $repo. Queue it with '$(basename "$0") add $arg'."
     echo "$file"
 }
 

@@ -23,7 +23,7 @@ With no command, `pr_outbox` lists the queued drafts. Every command accepts `-h`
 - `drop [DRAFT...]`: Delete drafts. If one name is wrong, nothing is deleted
 - `send [DRAFT...]`: Push the branch and open the PR for each draft
 
-`DRAFT` is a draft id (see `list`), a draft path, or a branch name in the current repository. It defaults to the current branch.
+`DRAFT` is a draft id (see `list`), a draft path, or a branch name in the current repository. It defaults to the current branch. With no `DRAFT` and no draft for the current branch, commands offer an `fzf` picker over the outbox (needs `fzf` and a terminal).
 
 ## Options
 
@@ -142,3 +142,4 @@ pr_outbox send -i --all
 
 - `git`
 - `gh`, authenticated (only for `send`)
+- `fzf` (optional, for picking a draft interactively)
