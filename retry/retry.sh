@@ -66,7 +66,6 @@ main() {
     local retry_if=""
     local command_args=()
 
-    # Parse arguments
     while [[ $# -gt 0 ]]; do
         case $1 in
             -h|--help)
@@ -114,7 +113,6 @@ main() {
                 shift
                 ;;
             --)
-                # Explicit separator - everything after this is the command
                 shift
                 command_args+=("$@")
                 break
@@ -125,14 +123,12 @@ main() {
                 break
                 ;;
             *)
-                # First non-option argument - start of command
                 command_args+=("$@")
                 break
                 ;;
         esac
     done
 
-    # Validate command
     if [[ ${#command_args[@]} -eq 0 ]]; then
         echo "Error: No command specified"
         echo ""
@@ -140,7 +136,6 @@ main() {
         exit 1
     fi
 
-    # Validate numeric arguments
     if ! [[ "$interval" =~ ^[0-9]*\.?[0-9]+$ ]] || [[ "$interval" =~ ^0*\.?0*$ ]]; then
         echo "Error: --interval must be a positive number"
         exit 1
@@ -156,18 +151,15 @@ main() {
         exit 1
     fi
 
-    # Execute retry loop
     local attempt=0
     local start_time
     start_time=$(date +%s)
 
-    # Handle --until-changed mode
     if [[ "$until_changed" == true ]]; then
         if [[ "$verbose" == true ]]; then
             echo "Initial run: ${command_args[*]}"
         fi
 
-        # Capture initial output
         local initial_output
         if ! initial_output=$("${command_args[@]}" 2>&1); then
             echo "Error: Initial command failed. Cannot compare output."
@@ -178,7 +170,6 @@ main() {
             echo "→ Captured initial output (${#initial_output} bytes)"
         fi
 
-        # Retry until output changes
         while true; do
             attempt=$((attempt + 1))
 
@@ -197,7 +188,6 @@ main() {
                 fi
             fi
 
-            # Check max attempts limit
             if [[ "$max_attempts" -gt 0 ]] && [[ "$attempt" -ge "$max_attempts" ]]; then
                 if [[ "$verbose" == true ]]; then
                     echo "→ Max attempts ($max_attempts) reached"
@@ -205,7 +195,6 @@ main() {
                 exit 125
             fi
 
-            # Check timeout limit
             if [[ "$timeout" -gt 0 ]]; then
                 local current_time
                 current_time=$(date +%s)
@@ -226,7 +215,6 @@ main() {
         done
     fi
 
-    # Standard retry until success mode
     while true; do
         attempt=$((attempt + 1))
 
@@ -234,7 +222,6 @@ main() {
             echo "Attempt $attempt: ${command_args[*]}"
         fi
 
-        # Try to execute the command
         if [[ -n "$retry_if" ]]; then
             local cmd_output
             local cmd_exit=0
@@ -248,7 +235,6 @@ main() {
                 exit 0
             fi
 
-            # Check if output matches the retry pattern
             if ! echo "$cmd_output" | grep -qE "$retry_if"; then
                 if [[ "$verbose" == true ]]; then
                     echo "→ Failed but output does not match retry pattern, aborting"
@@ -269,7 +255,6 @@ main() {
             fi
         fi
 
-        # Check max attempts limit
         if [[ "$max_attempts" -gt 0 ]] && [[ "$attempt" -ge "$max_attempts" ]]; then
             if [[ "$verbose" == true ]]; then
                 echo "→ Max attempts ($max_attempts) reached"
@@ -277,7 +262,6 @@ main() {
             exit 125
         fi
 
-        # Check timeout limit
         if [[ "$timeout" -gt 0 ]]; then
             local current_time
             current_time=$(date +%s)

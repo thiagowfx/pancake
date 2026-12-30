@@ -75,7 +75,6 @@ play_sound() {
 
     # Try paplay (Linux - PulseAudio)
     if command -v paplay &> /dev/null; then
-        # Use a default system sound if available
         local sound_path="/usr/share/sounds/freedesktop/stereo/message.oga"
         if [[ -f "$sound_path" ]]; then
             paplay "$sound_path" &>/dev/null &
@@ -116,7 +115,6 @@ send_notification() {
 
     # Try osascript (macOS)
     if command -v osascript &> /dev/null; then
-        # Use JXA (JavaScript for Automation)
         local escaped_title
         local escaped_description
         escaped_title=$(json_escape "$title")
@@ -124,7 +122,6 @@ send_notification() {
 
         local js_script
         if [[ "$persistent" == "true" ]]; then
-            # Use display alert for persistent notifications (modal dialog)
             js_script=$(cat <<EOF
 var app = Application.currentApplication();
 app.includeStandardAdditions = true;
@@ -135,7 +132,6 @@ app.displayAlert("$escaped_title", {
 EOF
 )
         else
-            # Use display notification for regular notifications
             js_script=$(cat <<EOF
 var app = Application.currentApplication();
 app.includeStandardAdditions = true;
@@ -163,7 +159,6 @@ main() {
     local title=""
     local description=""
 
-    # Parse flags
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -p|--persistent)
@@ -183,7 +178,6 @@ main() {
                 fi
                 ;;
             -ps|-sp)
-                # Combined flags: persistent + sound
                 persistent="true"
                 play_sound_flag="true"
                 shift
@@ -194,11 +188,9 @@ main() {
                 fi
                 ;;
             *)
-                # First non-flag argument is the title
                 if [[ -z "$title" ]]; then
                     title="$1"
                     shift
-                    # Rest of arguments form the description
                     description="$*"
                     break
                 fi

@@ -111,7 +111,6 @@ parse_args() {
     aws_profile="${aws_profile:-$DEFAULT_AWS_PROFILE}"
 }
 
-# Initialize global variables
 op_item=""
 op_account=""
 aws_profile=""
@@ -131,7 +130,6 @@ check_dependencies() {
         fi
     done
 
-    # Check for 'op' if 1Password integration is requested
     if [[ -n "$op_item" ]]; then
         if ! command -v "op" &> /dev/null; then
             missing_deps+=("op")
@@ -152,13 +150,11 @@ set_credentials() {
     local session_token="$5"
 
     if [[ $mode -eq 1 ]]; then
-        # Sourced mode: export directly
         export AWS_PROFILE="$profile"
         export AWS_ACCESS_KEY_ID="$access_key"
         export AWS_SECRET_ACCESS_KEY="$secret_key"
         export AWS_SESSION_TOKEN="$session_token"
     else
-        # Execution mode: print export commands
         echo ""
         echo -e "  export AWS_PROFILE='$profile'"
         echo -e "  export AWS_ACCESS_KEY_ID='$access_key'"
@@ -257,7 +253,6 @@ main() {
         echo "" >&2
         env | grep '^AWS_' | sort >&2
     else
-        # Execution mode
         if [[ -t 1 ]]; then
             # stdout is a terminal (not piped to eval)
             echo "Copy and paste the export commands above to apply credentials." >&2

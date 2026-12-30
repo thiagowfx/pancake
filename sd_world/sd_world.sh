@@ -49,7 +49,6 @@ failed_managers=0
 failed_list=()
 
 cleanup_and_exit() {
-    # Kill any running background jobs first
     for job in $(jobs -p 2>/dev/null); do
         kill -TERM "$job" 2>/dev/null || kill -KILL "$job" 2>/dev/null
     done
@@ -61,7 +60,6 @@ cleanup_and_exit() {
     fi
     log_warning "Script interrupted by user"
 
-    # Print diagnostics if we've processed any managers
     if [[ $total_managers -gt 0 ]]; then
         echo ""
         log "Interrupt Summary:"
@@ -83,7 +81,6 @@ cleanup_and_exit() {
 }
 
 
-# Signal handler for script-level interrupts
 trap 'cleanup_and_exit' SIGINT
 
 log() {
@@ -155,7 +152,7 @@ handle_upgrade_result() {
 
     if [[ $exit_code -ne 2 ]]; then
         total_managers=$((total_managers + 1))
-        echo ""  # Add spacing between upgrades
+        echo ""
     fi
 }
 

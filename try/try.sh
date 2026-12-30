@@ -91,7 +91,6 @@ check_dependencies() {
     fi
 }
 
-# Print a compact relative-time string for a duration in seconds.
 relative_time() {
     local seconds_ago="$1"
     if [[ $seconds_ago -lt 60 ]]; then
@@ -129,12 +128,10 @@ generate_random_name() {
     local words_file="/usr/share/dict/words"
 
     if [[ ! -f "$words_file" ]]; then
-        # Fallback if words file doesn't exist
         echo "workspace-$$-$RANDOM"
         return 0
     fi
 
-    # Pick a random word from the dictionary
     local line_count
     line_count=$(wc -l < "$words_file")
     local random_line=$((RANDOM % line_count + 1))
@@ -152,7 +149,6 @@ list_workspaces() {
         return 0
     fi
 
-    # Sort by recency (mtime descending)
     local -a sorted_items=()
     while IFS= read -r item; do
         sorted_items+=("$item")
@@ -162,7 +158,6 @@ list_workspaces() {
         done | sort -t'|' -k3 -rn
     )
 
-    # Display items with formatting
     printf "%-40s %s\n" "WORKSPACE" "ACCESSED"
     printf "%-40s %s\n" "$(printf '=%.0s' {1..40})" "$(printf '=%.0s' {1..15})"
     for item in "${sorted_items[@]}"; do
@@ -189,7 +184,6 @@ create_new_workspace() {
         read -r -p "> " new_dir || return 1
         [[ -z "$new_dir" ]] && return 1
 
-        # Check for random name request
         if [[ "$new_dir" == "*" ]] || [[ "$new_dir" == "?" ]] || [[ "$new_dir" == "-" ]]; then
             new_dir=$(generate_random_name)
         fi
@@ -197,12 +191,10 @@ create_new_workspace() {
         new_dir="$date_prefix-$new_dir"
     fi
 
-    # Sanitize directory name (replace spaces with hyphens)
     new_dir="${new_dir// /-}"
 
     local full_path="$tries_path/$new_dir"
 
-    # Create directory if it doesn't exist
     if [[ ! -d "$full_path" ]]; then
         mkdir -p "$full_path" || return 1
     fi
@@ -268,7 +260,6 @@ delete_workspace() {
         target_base="${matches[0]%%$'\t'*}"
         target="${matches[0]#*$'\t'*$'\t'}"
     else
-        # Multiple matches - let user pick (tag prefixes display names)
         local -a display=()
         local m m_tag m_name
         for m in "${matches[@]}"; do
@@ -337,7 +328,6 @@ delete_workspace() {
         fi
     fi
 
-    # Keep zoxide in sync
     if command -v zoxide &> /dev/null; then
         zoxide remove "$full_path" 2>/dev/null || true
     fi
@@ -356,7 +346,6 @@ main() {
     local delete_cwd=false
     print_mode=false
 
-    # Parse options
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -l | --list)
@@ -392,13 +381,11 @@ main() {
                 shift 2
                 ;;
             +)
-                # Handle "+ name" syntax (space-separated)
                 shift
                 search_term="+${1:-}"
                 shift || true
                 ;;
             -)
-                # Bare "-" deletes the workspace containing $PWD
                 delete_cwd=true
                 shift
                 ;;
@@ -414,8 +401,6 @@ main() {
         esac
     done
 
-    # Resolve the primary workspace path. The agent tree is opt-in only.
-    # Precedence: -p > --ai/--no-ai > TRY_PATH > default
     if [[ -n "$path_flag" ]]; then
         tries_path="$path_flag"
     elif [[ "$force_mode" == "ai" ]]; then
@@ -439,13 +424,11 @@ main() {
         fi
     fi
 
-    # If --list mode, display workspaces and exit
     if [[ "$list_mode" == true ]]; then
         list_workspaces "${sources[@]}"
         exit $?
     fi
 
-    # Resolve bare "-" to the workspace containing $PWD
     if [[ "$delete_cwd" == true ]]; then
         local cwd_resolved
         cwd_resolved=$(pwd -P 2>/dev/null) || {
@@ -475,7 +458,6 @@ main() {
         sources=("$base_found"$'\t'"")
     fi
 
-    # If delete requested, run delete flow and exit
     if [[ -n "$delete_name" ]]; then
         check_dependencies
         delete_workspace "$delete_name" "${sources[@]}"
@@ -488,24 +470,20 @@ main() {
         exec 3>&1 1>&2
     fi
 
-    # If search_term starts with +, create new workspace
     if [[ "$search_term" == +* ]]; then
         local new_name="${search_term#+}"
-        new_name="${new_name#[[:space:]]}"  # Trim leading whitespace
+        new_name="${new_name#[[:space:]]}"
 
-        # Check for random name shortcuts: +*, +?, or +-
         if [[ "$new_name" == "*" ]] || [[ "$new_name" == "?" ]] || [[ "$new_name" == "-" ]]; then
             new_name=$(generate_random_name)
         fi
 
-        # If still empty, pass empty string (will prompt interactively in create_new_workspace)
         create_new_workspace "$tries_path" "$new_name"
         exit $?
     fi
 
     check_dependencies
 
-    # Collect all workspaces from the active sources
     local -a items=()
     while IFS= read -r item; do
         [[ -n "$item" ]] && items+=("$item")
@@ -517,7 +495,6 @@ main() {
         return $?
     fi
 
-    # Sort by recency (mtime descending)
     local -a sorted_items=()
     while IFS= read -r item; do
         sorted_items+=("$item")
@@ -539,22 +516,18 @@ main() {
     date_prefix=$(date +%Y-%m-%d)
     display_items+=("➕ Create new: $date_prefix-")
 
-    # If search term provided, check for matches
     local selection
     if [[ -n "$search_term" ]]; then
-        # Filter items matching the search term (exclude "Create new" line)
         local -a filtered_items=()
         while IFS= read -r item; do
             [[ "$item" == *"Create new"* ]] && continue
             filtered_items+=("$item")
         done < <(printf '%s\n' "${display_items[@]}" | grep -i "$search_term")
 
-        # If exactly one match, select it automatically
         if [[ ${#filtered_items[@]} -eq 1 ]]; then
             selection="${filtered_items[0]}"
             echo "Found workspace: $selection"
         elif [[ ${#filtered_items[@]} -gt 1 ]]; then
-            # Multiple matches, use fzf to pick one
             local fzf_opts=(
                 "--no-sort"
                 "--query=$search_term"
@@ -563,13 +536,11 @@ main() {
                 printf '%s\n' "${display_items[@]}" | fzf "${fzf_opts[@]}" 2>/dev/tty
             ) || return 1
         else
-            # No matches - create workspace with the search term name
             echo "No matching workspace found. Creating new workspace: $search_term"
             create_new_workspace "$tries_path" "$search_term"
             return $?
         fi
     else
-        # No search term, use fzf normally
         local fzf_opts=(
             "--no-sort"
         )
@@ -578,13 +549,11 @@ main() {
         ) || return 1
     fi
 
-    # Extract directory name from selection
     if [[ "$selection" == *"Create new"* ]]; then
         create_new_workspace "$tries_path" "$search_term"
         return $?
     fi
 
-    # Extract the directory name (remove the [ai] tag) and find its tree
     local dir_name full_path
     if [[ "$all_mode" == true && "$selection" == "[ai] "* ]]; then
         dir_name="${selection#"[ai] "}"

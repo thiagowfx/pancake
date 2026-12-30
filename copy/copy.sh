@@ -105,7 +105,6 @@ get_clipboard_command() {
     return
   fi
 
-  # Linux: prioritize Wayland, then X11 tools
   # keep-sorted start
   local -a clipboard_tools=("wl-copy" "xclip" "xsel")
   # keep-sorted end
@@ -151,7 +150,6 @@ copy_to_clipboard() {
     clipboard_cmd="$(get_clipboard_command)"
 
     if [[ $# -eq 0 ]]; then
-      # Read from stdin - optionally remove ANSI codes and trailing newline if present
       local tmpfile
       tmpfile="$(mktemp)"
       if [[ "$keep_colors" == true ]]; then
@@ -164,7 +162,6 @@ copy_to_clipboard() {
 
       rm "$tmpfile"
    elif [[ $# -eq 1 ]]; then
-     # Single file - remove trailing newline
      if [[ ! -f "$1" ]]; then
        echo "Error: File not found: $1" >&2
        exit 1
@@ -184,7 +181,6 @@ copy_to_clipboard() {
        remove_trailing_newline "$1"
      fi | write_output
    else
-     # Multiple files - concatenate with separators
      local first_file=true
      for file in "$@"; do
        if [[ ! -f "$file" ]]; then
@@ -206,7 +202,7 @@ copy_to_clipboard() {
          fi
          cat "$file"
        else
-         echo  # Newline separator between files
+         echo
          if [[ "$with_filename" == true ]]; then
            echo "File: $file"
            echo "---------"

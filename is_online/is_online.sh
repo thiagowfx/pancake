@@ -57,8 +57,6 @@ check_dependencies() {
 is_online() {
     local timeout="${1:-5}"
 
-    # Primary endpoint: Google's generate_204
-    # Fallback endpoints if primary fails
     local endpoints=(
         "https://www.google.com/generate_204"
         "https://connectivitycheck.gstatic.com/generate_204"

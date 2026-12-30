@@ -34,10 +34,8 @@ EXIT CODES:
 EOF
 }
 
-# Default settings
 QUALITY=85
 
-# Parse arguments
 POSITIONAL_ARGS=()
 
 while [[ $# -gt 0 ]]; do
@@ -57,7 +55,6 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-# Reset positional parameters
 if [[ ${#POSITIONAL_ARGS[@]} -gt 0 ]]; then
     set -- "${POSITIONAL_ARGS[@]}"
 else
@@ -102,16 +99,13 @@ optimize_image() {
     local extension="${input_file##*.}"
     local output_file="${basename}.optimized.${extension}"
 
-    # Skip if already optimized
     if [[ "$input_file" == *".optimized."* ]]; then
         return 0
     fi
 
-    # Get original size
     local original_size
     original_size=$(get_file_size "$input_file")
 
-    # Optimize using ImageMagick
     local magick_cmd="magick"
     if ! command -v magick &> /dev/null; then
         magick_cmd="convert"
@@ -122,7 +116,6 @@ optimize_image() {
         return 1
     fi
 
-    # Get new size and calculate savings
     local new_size
     new_size=$(get_file_size "$output_file")
     local saved=$((original_size - new_size))
@@ -134,7 +127,6 @@ optimize_image() {
     echo "✓ $input_file"
     echo "  $(format_size "$original_size") → $(format_size "$new_size") (saved $(format_size "$saved"), ${percent}%)"
 
-    # Update global counters
     TOTAL_ORIGINAL=$((TOTAL_ORIGINAL + original_size))
     TOTAL_NEW=$((TOTAL_NEW + new_size))
     PROCESSED_COUNT=$((PROCESSED_COUNT + 1))
@@ -144,7 +136,6 @@ process_path() {
     local path="$1"
 
     if [[ -f "$path" ]]; then
-        # Process single file if it's a supported image format
         local ext="${path##*.}"
         ext=$(echo "$ext" | tr '[:upper:]' '[:lower:]')
         case "$ext" in
@@ -156,7 +147,6 @@ process_path() {
                 ;;
         esac
     elif [[ -d "$path" ]]; then
-        # Process directory recursively
         echo "Processing directory: $path"
         while IFS= read -r -d '' file; do
             optimize_image "$file"
@@ -170,13 +160,11 @@ process_path() {
 main() {
     check_dependencies
 
-    # Validate quality parameter
     if [[ ! "$QUALITY" =~ ^[0-9]+$ ]] || [[ "$QUALITY" -lt 1 ]] || [[ "$QUALITY" -gt 100 ]]; then
         echo "Error: Quality must be between 1 and 100"
         exit 1
     fi
 
-    # Check if we have any arguments
     if [[ $# -eq 0 ]]; then
         echo "Error: No input files or directories specified"
         usage
@@ -186,12 +174,10 @@ main() {
     echo "Optimizing images with quality: $QUALITY"
     echo ""
 
-    # Global counters
     TOTAL_ORIGINAL=0
     TOTAL_NEW=0
     PROCESSED_COUNT=0
 
-    # Process each argument
     for arg in "$@"; do
         process_path "$arg"
     done

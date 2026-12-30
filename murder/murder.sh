@@ -125,13 +125,11 @@ kill_by_pid() {
         return 1
     fi
 
-    # Prevent self-termination
     if [[ "$pid" -eq $$ ]]; then
         echo "Error: Cannot kill self (PID $$)"
         return 1
     fi
 
-    # Check for root ownership
     if [[ "$allow_root" != "true" ]] && is_root_owned "$pid"; then
         echo "Error: Process $pid is owned by root. Use --allow-root to override"
         return 1
@@ -148,7 +146,6 @@ kill_by_name() {
     local pids
     local killed=0
 
-    # Get PIDs matching the name, excluding this script's process
     # Using ps with grep for compatibility across systems (pgrep behavior varies)
     # shellcheck disable=SC2009
     pids=$(ps -eo pid,comm | grep -i "$name" | grep -v "^[[:space:]]*$$[[:space:]]" | awk '{print $1}' || true)
@@ -167,12 +164,10 @@ kill_by_name() {
             continue
         fi
 
-        # Skip self
         if [[ "$pid" -eq $$ ]]; then
             continue
         fi
 
-        # Check for root ownership
         if [[ "$allow_root" != "true" ]] && is_root_owned "$pid"; then
             echo "  Skipped PID $pid (owned by root, use --allow-root to override)"
             continue
@@ -211,7 +206,6 @@ kill_by_port() {
     local force=$2
     local allow_root=$3
 
-    # Remove leading colon if present
     port=${port#:}
 
     if [[ ! "$port" =~ ^[0-9]+$ ]]; then
@@ -242,12 +236,10 @@ kill_by_port() {
             continue
         fi
 
-        # Skip self
         if [[ "$pid" -eq $$ ]]; then
             continue
         fi
 
-        # Check for root ownership
         if [[ "$allow_root" != "true" ]] && is_root_owned "$pid"; then
             echo "  Skipped PID $pid (owned by root, use --allow-root to override)"
             continue
@@ -286,7 +278,6 @@ main() {
     local allow_root=false
     local target=""
 
-    # Parse arguments
     while [[ $# -gt 0 ]]; do
         case $1 in
             -h|--help)
@@ -327,20 +318,16 @@ main() {
 
     check_dependencies
 
-    # Determine target type and dispatch
     if [[ "$target" =~ ^:?[0-9]+$ ]] && [[ "$target" =~ : ]]; then
-        # Port (starts with colon)
         kill_by_port "$target" "$force" "$allow_root"
     elif [[ "$target" =~ ^[0-9]+$ ]]; then
         # Could be PID or port - check if process exists
         if is_process_alive "$target"; then
             kill_by_pid "$target" "$allow_root"
         else
-            # Try as port
             kill_by_port "$target" "$force" "$allow_root"
         fi
     else
-        # Name
         kill_by_name "$target" "$force" "$allow_root"
     fi
 }

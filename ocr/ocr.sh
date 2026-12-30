@@ -117,7 +117,6 @@ main() {
     for image_path in "$@"; do
         validate_image "$image_path"
 
-        # Add blank line separator between files
         if [[ "$first" == false ]]; then
             echo ""
         fi

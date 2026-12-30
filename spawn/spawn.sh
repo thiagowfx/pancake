@@ -68,16 +68,12 @@ generate_session_id() {
     local cmd_name
     local args_str=""
 
-    # Get the command name
     cmd_name=$(basename "${args[0]}" | sed 's/[^a-zA-Z0-9._-]/_/g' | cut -c1-10)
 
-    # Build a string from meaningful arguments (skip flags and options)
     local i
     for ((i = 1; i < ${#args[@]}; i++)); do
         local arg="${args[i]}"
-        # Skip options that start with -
         if [[ ! "$arg" =~ ^- ]]; then
-            # Sanitize the argument
             arg=$(echo "$arg" | sed 's/[^a-zA-Z0-9._-]/_/g' | cut -c1-8)
             if [[ -n "$args_str" ]]; then
                 args_str="${args_str}-${arg}"
@@ -87,15 +83,12 @@ generate_session_id() {
         fi
     done
 
-    # Combine command and arguments
     if [[ -n "$args_str" ]]; then
         cmd_name="${cmd_name}-${args_str}"
     fi
 
-    # Truncate total to 30 chars before random suffix
     cmd_name=$(echo "$cmd_name" | cut -c1-30)
 
-    # Generate a short unique session ID with command name and arguments
     echo "spawn-${cmd_name}-$(openssl rand -hex 3)"
 }
 
@@ -175,7 +168,6 @@ spawn_with_nohup() {
     shift
     local command_args=("$@")
 
-    # Set up output destination
     local output_dest
     if [[ "$no_log" == true ]]; then
         output_dest="/dev/null"
@@ -187,7 +179,6 @@ spawn_with_nohup() {
             exit 1
         fi
 
-        # Generate log filename with timestamp
         local cmd_name
         cmd_name=$(basename "${command_args[0]}")
         local timestamp
@@ -209,10 +200,8 @@ spawn_with_nohup() {
     fi
 
     if [[ "$has_operators" == true ]]; then
-        # Single argument with shell operators - pass directly to bash
         cmd_string="${command_args[0]}"
     else
-        # Multiple arguments or no operators - quote each argument properly
         for arg in "${command_args[@]}"; do
             if [[ -z "$cmd_string" ]]; then
                 cmd_string=$(printf '%q' "$arg")
@@ -223,7 +212,6 @@ spawn_with_nohup() {
         done
     fi
 
-    # Start the command in the background with nohup through bash
     nohup bash -c "$cmd_string" > "$output_dest" 2>&1 &
     echo "Started in background (nohup mode, no re-attachment)"
 }
@@ -233,7 +221,6 @@ spawn_with_tmux() {
     shift
     local command_args=("$@")
 
-    # Create session directory
     local session_dir
     session_dir=$(get_session_dir)
     if ! mkdir -p "$session_dir" 2>/dev/null; then
@@ -241,11 +228,9 @@ spawn_with_tmux() {
         exit 1
     fi
 
-    # Generate unique session ID based on command name and arguments
     local session_id
     session_id=$(generate_session_id "${command_args[@]}")
 
-    # Set up output destination
     local output_dest
     if [[ "$no_log" == true ]]; then
         output_dest="/dev/null"
@@ -269,10 +254,8 @@ spawn_with_tmux() {
     fi
 
     if [[ "$has_operators" == true ]]; then
-        # Single argument with shell operators - pass directly to bash
         cmd_string="${command_args[0]}"
     else
-        # Multiple arguments or no operators - quote each argument properly
         for arg in "${command_args[@]}"; do
             if [[ -z "$cmd_string" ]]; then
                 cmd_string=$(printf '%q' "$arg")
@@ -286,7 +269,6 @@ spawn_with_tmux() {
     # Create a marker file for this session with the working directory
     echo "$PWD" > "${session_dir}/${session_id}.session"
 
-    # Start the command in a new tmux session with explicit window name
     # Use tee to log output while displaying it in the pane
     local pane_cmd
     if [[ "$output_dest" == "/dev/null" ]]; then
@@ -295,7 +277,6 @@ spawn_with_tmux() {
         pane_cmd="bash -c '$cmd_string' 2>&1 | tee '$output_dest'"
     fi
     tmux new-session -d -s "$session_id" -n "$session_id" -c "$PWD" "$pane_cmd"
-    # Disable automatic window renaming at session level
     tmux set-option -t "$session_id" allow-rename off
 
     echo "Started session: $session_id"
@@ -306,7 +287,6 @@ main() {
     local no_log=false
     local command_args=()
 
-    # Parse arguments
     while [[ $# -gt 0 ]]; do
         case $1 in
             -h|--help)
@@ -362,25 +342,21 @@ main() {
                 shift
                 ;;
             --)
-                # Explicit separator - everything after this is the command
                 shift
                 command_args+=("$@")
                 break
                 ;;
             -*)
-                # Unknown option
                 echo "Error: Unknown option: $1" >&2
                 exit 1
                 ;;
             *)
-                # First non-option argument - start of command
                 command_args+=("$@")
                 break
                 ;;
         esac
     done
 
-    # Validate command
     if [[ ${#command_args[@]} -eq 0 ]]; then
         echo "Error: No command specified" >&2
         echo "" >&2
@@ -388,7 +364,6 @@ main() {
         exit 1
     fi
 
-    # Use tmux if available, otherwise fall back to nohup
     if has_tmux; then
         spawn_with_tmux "$no_log" "${command_args[@]}"
     else

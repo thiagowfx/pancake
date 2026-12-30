@@ -349,7 +349,6 @@ cmd_list() {
         commit=$(echo "$line" | awk '{print $2}')
         branch=$(echo "$line" | awk '{print $3}')
 
-        # Filter by PR branch set if specified
         if [[ -n "$filter_branches" ]]; then
             local raw_branch="${branch#\[}"
             raw_branch="${raw_branch%\]}"

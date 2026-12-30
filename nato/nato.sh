@@ -46,7 +46,6 @@ main() {
         input=$(cat)
     fi
 
-    # Convert to uppercase
     # shellcheck disable=SC2001
     input=$(echo "$input" | tr '[:lower:]' '[:upper:]')
 

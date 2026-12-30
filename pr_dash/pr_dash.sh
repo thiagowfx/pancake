@@ -81,14 +81,11 @@ check_dependencies() {
 parse_since_date() {
     local when="$1"
 
-    # If it looks like a date (YYYY-MM-DD), use it as-is
     if [[ "$when" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
         echo "$when"
         return 0
     fi
 
-    # Try to parse relative dates
-    # Extract number and unit from input like "2 days", "1 week", etc.
     local num unit
     if [[ "$when" =~ ^([0-9]+)\ +(day|week|month|year)s?$ ]]; then
         num="${BASH_REMATCH[1]}"
@@ -98,7 +95,6 @@ parse_since_date() {
         return 1
     fi
 
-    # Convert unit to days
     local days=0
     case "$unit" in
         day) days=$num ;;
@@ -107,14 +103,11 @@ parse_since_date() {
         year) days=$((num * 365)) ;;
     esac
 
-    # Calculate the date that was N days ago
     # Try GNU date first (Linux), then BSD date (macOS)
     local result
     if date --version &>/dev/null 2>&1; then
-        # GNU date
         result=$(date -d "$days days ago" +%Y-%m-%d)
     else
-        # BSD date
         result=$(date -v-"${days}"d +%Y-%m-%d)
     fi
 
@@ -294,7 +287,6 @@ format_line() {
     local show_urls="${10}"
     local hyperlinks="${11}"
 
-    # Truncate title
     local max_title=72
     local display_title="$title"
     if [[ ${#display_title} -gt $max_title ]]; then
@@ -321,10 +313,8 @@ format_line() {
         reviewer_str=" <- $reviewers"
     fi
 
-    # Render the PR number, optionally as an OSC 8 terminal hyperlink so #1234
-    # is clickable in modern terminals. Wrap only the "#number" token, then pad
-    # to the column width separately so the trailing space is not part of the
-    # clickable link.
+    # Render #1234 as a clickable OSC 8 hyperlink; pad outside the link so
+    # the trailing space is not clickable.
     local number_token="#$number"
     local number_field
     # Color the number cyan when colors are on, signaling it is clickable.
@@ -336,8 +326,7 @@ format_line() {
         local esc=$'\033' st=$'\033\\'
         number_token="${esc}]8;;${url}${st}${number_token}${esc}]8;;${st}"
     fi
-    # Pad the visible "#number" (6 columns: '#' + up to 5 digits) without
-    # counting the invisible escape bytes toward the width.
+    # Pad to 6 visible columns, ignoring the invisible escape bytes.
     local visible_len=$(( ${#number} + 1 ))
     local pad=""
     if [[ $visible_len -lt 6 ]]; then
@@ -457,7 +446,6 @@ render_interactive() {
         local now
         now=$(date +%s)
 
-        # Refresh data if stale
         if [[ $(( now - last_fetch )) -ge $refresh_interval ]]; then
             local tmpfile
             tmpfile=$(mktemp)
@@ -466,7 +454,6 @@ render_interactive() {
             prs=$(cat "$tmpfile")
             rm -f "$tmpfile"
 
-            # Apply filters
             if [[ -n "$org_filter" ]]; then
                 prs=$(echo "$prs" | jq "[.[] | select(.repo | startswith(\"${org_filter}/\"))]")
             fi
@@ -486,7 +473,6 @@ render_interactive() {
             build_lines "$prs" "$stale_days"
         fi
 
-        # Build the visible list
         local visible_lines=("${_lines[@]}")
         local visible_urls=("${_urls[@]}")
         local stale_label=""
@@ -550,7 +536,6 @@ render_interactive() {
             continue
         fi
 
-        # Find matching URL
         local i
         for i in "${!visible_lines[@]}"; do
             if [[ "${visible_lines[$i]}" == "$selected" ]]; then
@@ -804,7 +789,6 @@ main() {
 
     check_dependencies
 
-    # Decide TUI vs plain
     local use_tui=false
     if [[ "$no_tui" != true ]] && [[ "$json_output" != true ]] && [[ "$slack_output" != true ]] && [[ "$quiet" != true ]] && [[ -t 1 ]] && command -v gum &>/dev/null; then
         use_tui=true
@@ -817,7 +801,6 @@ main() {
         local prs
         prs=$(fetch_prs "$include_draft" "$include_approved")
 
-        # Apply filters
         if [[ -n "$org_filter" ]]; then
             prs=$(echo "$prs" | jq "[.[] | select(.repo | startswith(\"${org_filter}/\"))]")
         fi

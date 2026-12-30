@@ -52,7 +52,6 @@ if [[ "${1:-}" == "-h" ]] || [[ "${1:-}" == "--help" ]]; then
 fi
 
 check_dependencies() {
-  # Check for either ghostscript or qpdf
   if ! command -v gs &>/dev/null && ! command -v qpdf &>/dev/null; then
     echo "Error: Neither ghostscript (gs) nor qpdf found" >&2
     echo "Install one of them:" >&2
@@ -63,7 +62,6 @@ check_dependencies() {
 }
 
 get_pdf_tool() {
-  # Prefer ghostscript, fall back to qpdf
   if command -v gs &>/dev/null; then
     echo "gs"
   elif command -v qpdf &>/dev/null; then
@@ -116,7 +114,6 @@ parse_args() {
     esac
   done
 
-  # Validate arguments
   if [[ ${#INPUT_FILES[@]} -eq 0 ]]; then
     echo "Error: No input files specified" >&2
     echo "Use -h or --help for usage information." >&2
@@ -131,7 +128,6 @@ parse_args() {
 
 get_password() {
   if [[ -z "$PASSWORD" ]]; then
-    # Prompt for password interactively
     read -rs -p "Enter PDF password: " PASSWORD
     echo >&2
     if [[ -z "$PASSWORD" ]]; then
@@ -156,13 +152,11 @@ process_pdf() {
     return 1
   fi
 
-  # Check if file is actually a PDF
   if ! file "$input_file" | grep -q "PDF"; then
     echo "Error: Not a PDF file: $input_file" >&2
     return 1
   fi
 
-  # Use available tool to remove password
   local tool
   tool="$(get_pdf_tool)"
 
@@ -196,16 +190,13 @@ main() {
   local failed_files=()
 
   for input_file in "${INPUT_FILES[@]}"; do
-    # Determine output filename
     local output_file
     if [[ -n "$OUTPUT_FILE" ]]; then
       output_file="$OUTPUT_FILE"
     else
-      # Add -unlocked suffix before extension
       local basename="${input_file%.*}"
       local extension="${input_file##*.}"
       if [[ "$basename" == "$input_file" ]]; then
-        # No extension
         output_file="${input_file}-unlocked"
       else
         output_file="${basename}-unlocked.${extension}"

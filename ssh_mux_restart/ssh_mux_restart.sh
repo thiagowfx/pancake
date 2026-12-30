@@ -65,7 +65,6 @@ check_dependencies() {
 kill_ssh_mux_connections() {
     echo "Finding SSH multiplexed connections..."
 
-    # Find SSH multiplexed control master processes
     local mux_pids
     mux_pids=$(pgrep -fl 'ssh.*\[mux\]' | awk '{print $1}' || true)
 
@@ -108,7 +107,6 @@ restart_1password_agent() {
     echo ""
     echo "Restarting 1Password application..."
 
-    # Check if 1Password is running
     local onepassword_pid
     onepassword_pid=$(pgrep -x "1Password" || true)
 
@@ -119,15 +117,12 @@ restart_1password_agent() {
 
     echo "Found 1Password process: $onepassword_pid"
 
-    # Quit 1Password gracefully
     echo "Quitting 1Password..."
     if osascript -e 'quit app "1Password"' 2>/dev/null; then
         echo "✓ 1Password quit successfully"
 
-        # Wait a moment for it to fully quit
         sleep 2
 
-        # Restart 1Password
         echo "Starting 1Password..."
         if open -a "1Password" 2>/dev/null; then
             echo "✓ 1Password started successfully"
@@ -147,7 +142,6 @@ restart_1password_agent() {
 main() {
     local restart_1password=false
 
-    # Parse arguments
     while [[ $# -gt 0 ]]; do
         case $1 in
             -h|--help)
@@ -170,12 +164,10 @@ main() {
 
     local exit_code=0
 
-    # Kill SSH multiplexed connections
     if ! kill_ssh_mux_connections; then
         exit_code=$?
     fi
 
-    # Optionally restart 1Password agent
     if [[ "$restart_1password" == true ]]; then
         if ! restart_1password_agent; then
             exit_code=2

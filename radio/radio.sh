@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Station definitions
 # Format: "station_id|name|url"
 declare -a STATIONS=(
     "defcon|DEF CON Radio - Music for hacking|https://ice4.somafm.com/defcon-64-aac"
@@ -98,13 +97,11 @@ list_stations() {
 }
 
 list_running_stations() {
-    # Find all running radio processes by searching for station URLs
     local -a running_ids=()
 
     for station in "${STATIONS[@]}"; do
         IFS='|' read -r id name url <<< "$station"
 
-        # Use pgrep -f to match the URL in the command line
         while IFS= read -r pid; do
             if [[ -n "$pid" ]]; then
                 running_ids+=("$id")
@@ -117,9 +114,7 @@ list_running_stations() {
         echo "No radio stations currently running"
     else
         echo "Currently running radio stations:"
-        # Sort and uniq to avoid duplicates
         printf '%s\n' "${running_ids[@]}" | sort -u | while read -r station_id; do
-            # Find station details
             for station in "${STATIONS[@]}"; do
                 IFS='|' read -r id name url <<< "$station"
                 if [[ "$id" == "$station_id" ]]; then
@@ -132,7 +127,6 @@ list_running_stations() {
 }
 
 find_media_player() {
-    # Try media players in order of preference
     local players=("mpv" "vlc" "ffplay" "mplayer")
 
     for player in "${players[@]}"; do
@@ -176,7 +170,6 @@ launch_station() {
     local station="$1"
     local player="$2"
 
-    # Find station URL
     local url=""
     local found=false
     for entry in "${STATIONS[@]}"; do
@@ -193,7 +186,6 @@ launch_station() {
         return 1
     fi
 
-    # Get player-specific arguments
     local -a args
     read -ra args <<< "$(get_player_args "$player" "$url")"
 
@@ -210,26 +202,22 @@ EOF
     nohup "$wrapper_script" >/dev/null 2>&1 &
     disown
 
-    # Clean up wrapper script after a delay
     (sleep 2 && rm -f "$wrapper_script") &
 }
 
 burst_mode() {
     local count="${1:-3}"
 
-    # Validate count is a positive integer
     if ! [[ "$count" =~ ^[0-9]+$ ]] || [[ "$count" -eq 0 ]]; then
         echo "Error: Burst count must be a positive integer" >&2
         exit 1
     fi
 
-    # Cap count at total number of stations
     if [[ "$count" -gt "${#STATIONS[@]}" ]]; then
         echo "Warning: Requested $count stations, but only ${#STATIONS[@]} available. Using ${#STATIONS[@]}." >&2
         count="${#STATIONS[@]}"
     fi
 
-    # Find available media player
     local player
     if ! player=$(find_media_player); then
         echo "Error: No media player found" >&2
@@ -242,16 +230,13 @@ burst_mode() {
     echo "Launching burst mode: $count random stations..."
     echo
 
-    # Select N unique random stations
     local -a selected_stations=()
     local -a available_indices=()
 
-    # Build array of available indices
     for i in "${!STATIONS[@]}"; do
         available_indices+=("$i")
     done
 
-    # Shuffle and pick first N
     for ((i=0; i<count; i++)); do
         if [[ ${#available_indices[@]} -eq 0 ]]; then
             break
@@ -261,12 +246,10 @@ burst_mode() {
         local station="${STATIONS[$selected_index]}"
         IFS='|' read -r id name url <<< "$station"
         selected_stations+=("$id")
-        # Remove selected index from available pool
         unset 'available_indices[$random_pos]'
         available_indices=("${available_indices[@]}")
     done
 
-    # Launch each selected station
     for station in "${selected_stations[@]}"; do
         launch_station "$station" "$player"
         sleep 0.5
@@ -286,18 +269,15 @@ kill_radio_processes() {
         echo "Looking for radio processes..."
     fi
 
-    # Find media player processes streaming from known radio station URLs
-    # We match against the station URLs since exec -a doesn't work reliably on macOS
+    # Match station URLs because exec -a does not work reliably on macOS.
     declare -A pids_to_station=()
     for station in "${STATIONS[@]}"; do
         IFS='|' read -r id name url <<< "$station"
 
-        # If target station specified, only match that station
         if [[ -n "$target_station" ]] && [[ "$id" != "$target_station" ]]; then
             continue
         fi
 
-        # Use pgrep -f to match the URL in the command line
         while IFS= read -r pid; do
             if [[ -n "$pid" ]]; then
                 pids_to_station["$pid"]="$id"
@@ -317,7 +297,6 @@ kill_radio_processes() {
     echo "Found radio processes:"
     for pid in "${!pids_to_station[@]}"; do
         station_id="${pids_to_station[$pid]}"
-        # Find the station name
         local station_name=""
         for station in "${STATIONS[@]}"; do
             IFS='|' read -r id name url <<< "$station"
@@ -330,7 +309,6 @@ kill_radio_processes() {
     done
     echo
 
-    # Kill each process
     for pid in "${!pids_to_station[@]}"; do
         if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
             station_id="${pids_to_station[$pid]}"
@@ -338,7 +316,6 @@ kill_radio_processes() {
             kill "$pid" 2>/dev/null || true
             sleep 0.5
 
-            # Force kill if still alive
             if kill -0 "$pid" 2>/dev/null; then
                 echo "Force killing $station_id (PID $pid)..."
                 kill -9 "$pid" 2>/dev/null || true
@@ -357,7 +334,6 @@ main() {
     local background=true
     local station=""
 
-    # Parse options
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -h|--help)
@@ -374,7 +350,6 @@ main() {
                 ;;
             -k|--kill)
                 shift
-                # Check if next arg is a station name
                 if [[ $# -gt 0 ]] && [[ "$1" != -* ]]; then
                     kill_radio_processes "$1"
                     exit 0
@@ -385,7 +360,6 @@ main() {
                 ;;
             -b|--burst)
                 shift
-                # Check if next arg is a positive integer
                 if [[ $# -gt 0 ]] && [[ "$1" =~ ^[0-9]+$ ]]; then
                     burst_mode "$1"
                     exit 0
@@ -415,7 +389,6 @@ main() {
         echo "No station specified, randomly selected: $station"
     fi
 
-    # Find available media player
     local player
     if ! player=$(find_media_player); then
         echo "Error: No media player found" >&2
@@ -425,7 +398,6 @@ main() {
         exit 1
     fi
 
-    # Find station URL
     local url=""
     local found=false
     for entry in "${STATIONS[@]}"; do
@@ -443,7 +415,6 @@ main() {
         exit 1
     fi
 
-    # Get player-specific arguments
     local -a args
     read -ra args <<< "$(get_player_args "$player" "$url")"
 

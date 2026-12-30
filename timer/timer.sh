@@ -38,7 +38,6 @@ EOF
 }
 
 play_sound() {
-    # Try to play a system sound - platform dependent
     if command -v afplay &> /dev/null; then
         # macOS - use a built-in system sound
         afplay /System/Library/Sounds/Glass.aiff 2>/dev/null || true
@@ -56,7 +55,6 @@ main() {
     local silent=false
     local duration=""
 
-    # Parse options
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -h|--help)
@@ -68,7 +66,6 @@ main() {
                 shift
                 ;;
             --)
-                # End of options marker
                 shift
                 duration="$*"
                 break
@@ -79,14 +76,12 @@ main() {
                 exit 1
                 ;;
             *)
-                # Collect all remaining arguments as the duration
                 duration="$*"
                 break
                 ;;
         esac
     done
 
-    # Validate duration argument
     if [[ -z "$duration" ]]; then
         echo "Error: DURATION argument is required" >&2
         echo "Run '$0 --help' for usage information." >&2
@@ -94,7 +89,6 @@ main() {
     fi
 
     # Validate that sleep accepts this duration format
-    # Use a basic regex check for common invalid patterns
     if [[ "$duration" == -* ]] || [[ "$duration" =~ [^0-9smhd\ \.] ]]; then
         echo "Error: Invalid duration format: $duration" >&2
         echo "Run '$0 --help' for usage information." >&2
@@ -105,17 +99,14 @@ main() {
 
     echo "Timer started for $formatted_duration..."
 
-    # Actually sleep for the duration
     sleep "$duration"
 
     echo "Timer complete!"
 
-    # Play sound unless silent mode is enabled
     if [[ "$silent" == false ]]; then
         play_sound
     fi
 
-    # Send desktop notification
     if command -v notify >/dev/null 2>&1; then
         notify "Timer complete" "$formatted_duration" 2>/dev/null || true
     else

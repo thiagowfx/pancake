@@ -66,17 +66,14 @@ check_dependencies() {
     local missing_deps=()
     local comment_mode="${1:-false}"
 
-    # jq is always required
     if ! command -v jq &> /dev/null; then
         missing_deps+=("jq")
     fi
 
-    # gh or curl is required (at least one)
     if ! command -v gh &> /dev/null && ! command -v curl &> /dev/null; then
         missing_deps+=("gh or curl")
     fi
 
-    # gh is required for commenting
     if [[ "$comment_mode" == "true" ]] && ! command -v gh &> /dev/null; then
         missing_deps+=("gh (required for --comment)")
     fi
@@ -88,7 +85,6 @@ check_dependencies() {
 }
 
 get_method() {
-    # Prefer gh, fall back to curl
     if command -v gh &> /dev/null; then
         echo "gh"
     elif command -v curl &> /dev/null; then
@@ -103,14 +99,12 @@ has_user_commented_on_pr() {
     local pr_number="$2"
     local comments_cache="$3"
 
-    # Check if user has any comments on this PR using cached data
     echo "$comments_cache" | jq -e ".\"${repo}\" | any(.number == $pr_number)" >/dev/null 2>&1 && return 0 || return 1
 }
 
 build_comments_cache() {
     local current_user="$1"
 
-    # Fetch all PRs and their comments in one query
     # shellcheck disable=SC2016
     gh api graphql --paginate -f query='
     query($first: Int, $after: String) {
@@ -145,7 +139,6 @@ add_comment_to_pr() {
     local message="$4"
     local updated_at="$5"
 
-    # Calculate days since last activity (update)
     local days_ago=0
     if [[ -n "$updated_at" ]]; then
         local last_activity_date
@@ -155,7 +148,6 @@ add_comment_to_pr() {
         days_ago=$(( (now - last_activity_date) / 86400 ))
     fi
 
-    # Build message with context
     local full_message="$message"
     if [[ $days_ago -gt 0 ]]; then
         full_message="$message (waiting for ${days_ago} day$([ $days_ago -eq 1 ] && echo "" || echo "s"))"
@@ -176,7 +168,6 @@ prompt_for_comments() {
     local temp_file
     temp_file=$(mktemp)
 
-    # Build cache of all PRs the user has already commented on
     local current_user
     current_user=$(gh api user --jq '.login' 2>/dev/null) || {
         echo "Error: Failed to authenticate with GitHub" >&2
@@ -189,19 +180,15 @@ prompt_for_comments() {
         comments_cache='{}'
     }
 
-    # Extract PR data and prompt for each one
     # Use NUL as delimiter to safely handle titles with special characters
     while IFS= read -r -d '' line; do
-        # Extract all fields at once with a single jq call
         read -r repo number title updated_at < <(echo "$line" | jq -r '[.repo, .number, .title, .updated_at] | @tsv')
 
-        # Truncate long titles for readability
         local display_title="$title"
         if [[ ${#display_title} -gt 60 ]]; then
             display_title="${display_title:0:57}..."
         fi
 
-        # Check if user already commented before prompting
         if has_user_commented_on_pr "$repo" "$number" "$comments_cache"; then
             echo ""
             echo "[$repo] PR #$number: $display_title"
@@ -220,7 +207,6 @@ prompt_for_comments() {
         fi
     done < <(echo "$response" | jq -r '.[] | @json' | tr '\n' '\0')
 
-    # Count lines in temp file
     if [[ -f "$temp_file" ]]; then
         comment_count=$(wc -l < "$temp_file")
         rm "$temp_file"
@@ -233,14 +219,11 @@ prompt_for_comments() {
 parse_since_date() {
     local when="$1"
 
-    # If it looks like a date (YYYY-MM-DD), use it as-is
     if [[ "$when" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
         echo "$when"
         return 0
     fi
 
-    # Try to parse relative dates
-    # Extract number and unit from input like "2 days", "1 week", etc.
     local num unit
     if [[ "$when" =~ ^([0-9]+)\ +(day|week|month|year)s?$ ]]; then
         num="${BASH_REMATCH[1]}"
@@ -250,7 +233,6 @@ parse_since_date() {
         return 1
     fi
 
-    # Convert unit to days
     local days=0
     case "$unit" in
         day) days=$num ;;
@@ -259,14 +241,11 @@ parse_since_date() {
         year) days=$((num * 365)) ;;
     esac
 
-    # Calculate the date that was N days ago
     # Try GNU date first (Linux), then BSD date (macOS)
     local result
     if date --version &>/dev/null 2>&1; then
-        # GNU date
         result=$(date -d "$days days ago" +%Y-%m-%d)
     else
-        # BSD date
         result=$(date -v-"${days}"d +%Y-%m-%d)
     fi
 
@@ -276,11 +255,9 @@ parse_since_date() {
 get_github_username() {
     local method="$1"
 
-    # If using gh, get the authenticated user
     if [[ "$method" == "gh" ]]; then
         gh api user --jq '.login' 2>/dev/null || echo ""
     else
-        # Try to get from git config
         local username
         username=$(git config --global user.name 2>/dev/null || echo "")
 
@@ -297,13 +274,11 @@ fetch_prs_graphql() {
     local author="$1"
     local include_draft="$2"
 
-    # Build query string - include draft filter if needed
     local query_str="author:$author is:pr is:open"
     if [[ "$include_draft" != "true" ]]; then
         query_str="$query_str -is:draft"
     fi
 
-    # Use gh to execute GraphQL query - fetch all PR details in a single query
     # shellcheck disable=SC2016
     gh api graphql -f query_str="$query_str" -f query='
     query($query_str: String!) {
@@ -396,7 +371,6 @@ fetch_open_prs() {
 
     if [[ "$method" == "gh" ]]; then
         if [[ "$detailed" == "true" ]]; then
-            # Use GraphQL for comprehensive PR data in a single query
             response=$(fetch_prs_graphql "$user" "$include_draft")
         else
             # Use gh search for basic PR data (faster)
@@ -409,7 +383,6 @@ fetch_open_prs() {
                 exit 1
             fi
 
-            # Convert to standard format - no detailed reviewer/assignee data
             response=$(echo "$response" | jq '[.[] | {
                 title: .title,
                 html_url: .url,
@@ -421,12 +394,10 @@ fetch_open_prs() {
             }]')
         fi
 
-        # Filter by approved status (only when detailed and grouping by repo)
         if [[ "$detailed" == "true" && "$include_approved" != "true" && "$group_by" == "repo" ]]; then
             response=$(echo "$response" | jq '[.[] | select(.reviewDecision != "APPROVED")]')
         fi
 
-        # Filter by involves user if specified (reviewer or assignee)
         if [[ -n "$involves_user" ]]; then
             response=$(echo "$response" | jq "[.[] | select(
                 (.reviewRequests // [] | map(.login) | index(\"$involves_user\")) or
@@ -434,19 +405,16 @@ fetch_open_prs() {
             )]")
         fi
 
-        # Filter by organization if specified
         if [[ -n "$org_filter" ]]; then
             response=$(echo "$response" | jq "[.[] | select(.repository_url | contains(\"/${org_filter}/\"))]")
         fi
 
-        # Filter by specific repositories if specified
         if [[ ${#repos[@]} -gt 0 ]]; then
             local repo_filter
             repo_filter=$(IFS='|'; echo "${repos[*]}")
             response=$(echo "$response" | jq "[.[] | select(.repository_url | test(\"/(${repo_filter})$\"))]")
         fi
 
-        # Filter by creation date if specified
         if [[ -n "$created_before" ]]; then
             response=$(echo "$response" | jq "[.[] | select(.created_at <= \"${created_before}T23:59:59Z\")]")
         fi
@@ -473,21 +441,18 @@ fetch_open_prs() {
             esac
         fi
     else
-        # Fallback to curl + GitHub API
         local api_url="https://api.github.com/search/issues?q=author:${user}+is:pr+is:open&sort=created&order=desc&per_page=100"
         local curl_opts=(
             -s
             -H "Accept: application/vnd.github.v3+json"
         )
 
-        # Use GitHub token if available
         if [[ -n "${GITHUB_TOKEN:-}" ]]; then
             curl_opts+=(-H "Authorization: token ${GITHUB_TOKEN}")
         fi
 
         response=$(curl "${curl_opts[@]}" "$api_url")
 
-        # Check for API errors
         if echo "$response" | jq -e '.message' &>/dev/null; then
             local error_msg
             error_msg=$(echo "$response" | jq -r '.message')
@@ -495,7 +460,6 @@ fetch_open_prs() {
             exit 1
         fi
 
-        # Filter by involves user if specified (reviewer or assignee)
         if [[ -n "$involves_user" ]]; then
             response=$(echo "$response" | jq "{total_count: (.items | map(select(
                 (.requested_reviewers // [] | map(.login) | index(\"$involves_user\")) or
@@ -506,19 +470,16 @@ fetch_open_prs() {
             )))}")
         fi
 
-        # Filter by organization if specified
         if [[ -n "$org_filter" ]]; then
             response=$(echo "$response" | jq "{total_count: (.items | map(select(.repository_url | contains(\"/${org_filter}/\"))) | length), items: (.items | map(select(.repository_url | contains(\"/${org_filter}/\"))))}")
         fi
 
-        # Filter by specific repositories if specified
         if [[ ${#repos[@]} -gt 0 ]]; then
             local repo_filter
             repo_filter=$(IFS='|'; echo "${repos[*]}")
             response=$(echo "$response" | jq "{total_count: (.items | map(select(.repository_url | test(\"/(${repo_filter})$\"))) | length), items: (.items | map(select(.repository_url | test(\"/(${repo_filter})$\"))))}")
         fi
 
-        # Filter by creation date if specified
         if [[ -n "$created_before" ]]; then
             response=$(echo "$response" | jq "{total_count: (.items | map(select(.created_at <= \"${created_before}T23:59:59Z\")) | length), items: (.items | map(select(.created_at <= \"${created_before}T23:59:59Z\")))}")
         fi
@@ -591,7 +552,6 @@ format_pr_output_by_reviewer() {
         return 0
     fi
 
-    # Group by unique reviewers and display PRs for each reviewer
     # Skip PRs where the reviewer has already approved (unless --include-approved)
     echo "$response" | jq -r 'reduce (.[] | select(.reviewRequests and (.reviewRequests | length) > 0)) as $pr (
         {};
@@ -625,7 +585,6 @@ format_pr_output_by_assignee() {
         return 0
     fi
 
-    # Group by unique assignees and display PRs for each assignee
     # Skip PRs where the assignee has already approved (unless --include-approved)
     echo "$response" | jq -r 'reduce (.[] | select(.assignees and (.assignees | length) > 0)) as $pr (
         {};
@@ -659,7 +618,6 @@ format_pr_output_by_user() {
         return 0
     fi
 
-    # Group by unique users (reviewers and assignees combined) and display PRs for each user
     # Skip PRs where the user has already approved (unless --include-approved)
     echo "$response" | jq -r 'reduce .[] as $pr (
         {};
@@ -775,7 +733,6 @@ main() {
                     echo "Error: --group-by must be 'repo', 'repository', 'user', 'reviewer', or 'assignee'" >&2
                     exit 1
                 fi
-                # Normalize "repository" to "repo"
                 if [[ "$2" == "repository" ]]; then
                     group_by="repo"
                 else
@@ -793,12 +750,10 @@ main() {
                  ;;
              -c|--comment)
                  add_comments=true
-                 # Check if next argument exists and doesn't look like a flag
                  if [[ -n "${2:-}" && ! "$2" =~ ^- ]]; then
                      comment_message="$2"
                      shift 2
                  else
-                     # No message provided, use default
                      comment_message="Friendly ping"
                      shift
                  fi
@@ -809,7 +764,6 @@ main() {
                  exit 1
                  ;;
              *)
-                 # Collect positional arguments (repository names)
                  positional_args+=("$1")
                  shift
                  ;;
@@ -818,7 +772,6 @@ main() {
 
             check_dependencies "$add_comments"
 
-    # Validate that certain options require --detailed
     if [[ "$detailed" != "true" ]]; then
         if [[ "$group_by" == "user" || "$group_by" == "reviewer" || "$group_by" == "assignee" ]]; then
             echo "Error: --group-by user/reviewer/assignee requires --detailed flag" >&2
@@ -830,16 +783,13 @@ main() {
         fi
     fi
 
-    # Get the preferred method (gh or curl)
     local method
     method=$(get_method)
 
-    # Warn if using curl with --involves (curl doesn't fetch reviewer data)
     if [[ "$method" == "curl" && -n "$involves_user" ]]; then
         echo "Warning: --involves requires GitHub CLI (gh). Install it or use gh auth login for better results." >&2
     fi
 
-    # Get username if not provided
     if [[ -z "$user" ]]; then
         user=$(get_github_username "$method")
     fi
@@ -853,13 +803,11 @@ main() {
         # For commenting, we need detailed mode to get repo and PR numbers
         detailed=true
 
-        # Check authentication
         if ! gh auth status >/dev/null 2>&1; then
             echo "Error: Not authenticated with GitHub. Run 'gh auth login' first." >&2
             exit 1
         fi
 
-        # Fetch the PRs in JSON format
         local response
         if [[ "$method" == "gh" ]]; then
             if ! response=$(fetch_prs_graphql "$user" "$include_draft"); then
@@ -867,7 +815,6 @@ main() {
                 exit 1
             fi
 
-            # Filter by the same criteria as normal
             if [[ -n "$involves_user" ]]; then
                 response=$(echo "$response" | jq "[.[] | select(
                     (.reviewRequests // [] | map(.login) | index(\"$involves_user\")) or
@@ -892,7 +839,6 @@ main() {
                 response=$(echo "$response" | jq "[.[] | select(.created_at >= \"${created_after}T00:00:00Z\")]")
             fi
 
-            # Format for display before commenting
             echo "$response" | jq -r 'group_by(.repository_url | split("/") | .[-2:] | join("/")) |
                 map({repo: .[0].repository_url | split("/") | .[-2:] | join("/"), prs: .}) |
                 map("\(.repo)\n" +
@@ -906,7 +852,6 @@ main() {
 
             echo ""
             echo "---"
-            # Prompt for comments
             prompt_for_comments "$response" "$comment_message"
         else
             echo "Error: --comment requires GitHub CLI (gh)" >&2

@@ -56,7 +56,6 @@ main() {
 
     echo "Opening scratch file: $scratch_file"
 
-    # Launch editor with the scratch file
     $EDITOR "$scratch_file"
 }
 

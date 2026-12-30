@@ -264,7 +264,6 @@ render_plain() {
             age=$(format_age "$created_at")
             url=$(echo "$pr" | jq -r '.url')
 
-            # Truncate title
             local max_title=60
             local display_title="$title"
             if [[ ${#display_title} -gt $max_title ]]; then
@@ -276,10 +275,8 @@ render_plain() {
                 draft_indicator=" [draft]"
             fi
 
-            # Render the PR number as an OSC 8 terminal hyperlink so #1234
-            # is clickable in modern terminals. Wrap only the "#number" token,
-            # then pad to the column width separately so the trailing space is
-            # not part of the clickable link.
+            # Render #1234 as a clickable OSC 8 hyperlink; pad outside the
+            # link so the trailing space is not clickable.
             local number_token="#$number"
             local number_field
             # Color the number cyan when colors are on, signaling it is clickable.
@@ -291,8 +288,7 @@ render_plain() {
                 local esc=$'\033' st=$'\033\\'
                 number_token="${esc}]8;;${url}${st}${number_token}${esc}]8;;${st}"
             fi
-            # Pad the visible "#number" (6 columns: '#' + up to 5 digits) without
-            # counting the invisible escape bytes toward the width.
+            # Pad to 6 visible columns, ignoring the invisible escape bytes.
             local visible_len=$(( ${#number} + 1 ))
             local pad=""
             if [[ $visible_len -lt 6 ]]; then
@@ -445,7 +441,6 @@ main() {
     local prs
     prs=$(fetch_prs "$include_draft" "$include_team")
 
-    # Apply filters
     if [[ ${#team_slugs[@]} -gt 0 ]]; then
         local teams_json
         teams_json=$(printf '%s\n' "${team_slugs[@]}" | jq -R . | jq -s .)

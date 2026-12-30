@@ -140,7 +140,6 @@ main() {
     local count_mode=false
     local search_dir="/etc"
 
-    # Parse arguments
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -h|--help)

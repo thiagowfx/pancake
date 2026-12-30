@@ -33,7 +33,6 @@ EOF
 main() {
     local port=8000
 
-    # Parse arguments
     while [[ $# -gt 0 ]]; do
         case $1 in
             -h|--help)

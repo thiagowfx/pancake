@@ -49,7 +49,6 @@ main() {
     local watch_args=()
     local command_args=()
 
-    # Parse arguments, looking for -- separator or end of watch options
     while [[ $# -gt 0 ]]; do
         case $1 in
             -h|--help)
@@ -62,12 +61,10 @@ main() {
                 break
                 ;;
             -n|--interval)
-                # watch options that take a value
                 watch_args+=("$1" "$2")
                 shift 2
                 ;;
             -*)
-                # Other watch options (flags)
                 watch_args+=("$1")
                 shift
                 ;;
@@ -79,7 +76,6 @@ main() {
         esac
     done
 
-    # Check if command was provided
     if [[ ${#command_args[@]} -eq 0 ]]; then
         echo "Error: No command specified"
         echo ""
@@ -87,7 +83,6 @@ main() {
         exit 1
     fi
 
-    # Check dependencies
     if ! command -v watch &> /dev/null; then
         echo "Error: watch not found. Install procps-ng."
         exit 1
@@ -98,7 +93,6 @@ main() {
         exit 1
     fi
 
-    # Run watch with unbuffer and color flag
     watch "${watch_args[@]}" --color -- env PAGER=cat GIT_PAGER=cat \
         unbuffer "${command_args[@]}"
 }

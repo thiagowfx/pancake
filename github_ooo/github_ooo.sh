@@ -100,7 +100,6 @@ check_dependencies() {
 
 validate_date() {
     local date="$1"
-    # Validate YYYY-MM-DD format and that it's a valid date
     if ! [[ "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
         echo "Error: Invalid date format. Use YYYY-MM-DD"
         exit 1
@@ -121,27 +120,23 @@ get_org_id() {
         -d "$query" \
         https://api.github.com/graphql)
 
-    # Check for errors
     if echo "$response" | jq -e '.errors' &>/dev/null; then
         echo "Error: Failed to look up organization '$org_name'"
         echo "$response" | jq '.'
         exit 1
     fi
 
-    # Extract and return the organization ID
     echo "$response" | jq -r '.data.organization.id'
 }
 
 emoji_shorthand_to_unicode() {
     local shorthand="$1"
 
-    # If not in shorthand format, return as-is
     if ! [[ "$shorthand" =~ ^:[a-z_]+:$ ]]; then
         echo "$shorthand"
         return 0
     fi
 
-    # Convert common emoji shorthands
     case "$shorthand" in
         # keep-sorted start
         :+1:) echo "👍" ;;
@@ -215,7 +210,6 @@ build_graphql_query() {
         status_message="$message"
     fi
 
-    # Build full message, trimming extra spaces
     local full_message
     if [[ -n "$status_emoji" ]] && [[ -n "$status_message" ]]; then
         full_message="$status_emoji $status_message"
@@ -231,13 +225,11 @@ build_graphql_query() {
     status_emoji=$(printf '%s' "$status_emoji" | jq -Rs .)
     full_message=$(printf '%s' "$full_message" | jq -Rs .)
 
-    # Build optional org visibility field
     local org_field=""
     if [[ -n "$org_id" ]]; then
         org_field=", organizationId: \"$org_id\""
     fi
 
-    # Build GraphQL with optional expiration and busy indicator
     local graphql_query
     if [[ -n "$expiration" ]]; then
         graphql_query="mutation { changeUserStatus(input: {emoji: $status_emoji, message: $full_message, expiresAt: \"${expiration}T23:59:59Z\", limitedAvailability: true$org_field}) { clientMutationId } }"
@@ -251,21 +243,17 @@ build_graphql_query() {
 main() {
     check_dependencies
 
-    # Check for GitHub token
     if [[ -z "${GITHUB_TOKEN:-}" ]]; then
         echo "Error: GITHUB_TOKEN environment variable not set"
         exit 1
     fi
 
     if [[ $CLEAR_STATUS -eq 1 ]]; then
-        # Clear status mode
         echo "Clearing GitHub status..."
 
-        # Build the GraphQL mutation without any status
         local query
         query=$(jq -n '{query: "mutation { changeUserStatus(input: {emoji: \"\", message: \"\"}) { clientMutationId } }"}')
 
-        # Send the request
         local response
         response=$(curl -s -X POST \
             -H "Authorization: Bearer $GITHUB_TOKEN" \
@@ -273,14 +261,12 @@ main() {
             -d "$query" \
             https://api.github.com/graphql)
 
-        # Check for errors
         if echo "$response" | jq -e '.errors' &>/dev/null; then
             echo "Error: Failed to clear GitHub status"
             echo "$response" | jq '.'
             exit 1
         fi
 
-        # Also check if we got empty or invalid response
         if ! echo "$response" | jq -e '.data.changeUserStatus' &>/dev/null; then
             echo "Error: Unexpected API response"
             echo "$response" | jq '.'
@@ -291,7 +277,6 @@ main() {
         return 0
     fi
 
-    # Set status mode
     if [[ $# -lt 1 ]]; then
         usage
         exit 1
@@ -302,7 +287,6 @@ main() {
     shift 1 || true
     shift 1 || true
 
-    # Parse remaining arguments, looking for --org
     local message=""
     while [[ $# -gt 0 ]]; do
         case "${1}" in
@@ -327,7 +311,6 @@ main() {
 
     validate_date "$date"
 
-    # Look up org ID if provided
     local org_id=""
     if [[ -n "$ORG_NAME" ]]; then
         echo "Looking up organization '$ORG_NAME'..."
@@ -340,11 +323,9 @@ main() {
 
     echo "Setting GitHub status to OOO until $date..."
 
-    # Build the GraphQL mutation
     local query
     query=$(build_graphql_query "$date" "$emoji" "$message" "$org_id")
 
-    # Send the request
     local response
     response=$(curl -s -X POST \
         -H "Authorization: Bearer $GITHUB_TOKEN" \
@@ -352,14 +333,12 @@ main() {
         -d "$query" \
         https://api.github.com/graphql)
 
-    # Check for errors
     if echo "$response" | jq -e '.errors' &>/dev/null; then
         echo "Error: Failed to set GitHub status"
         echo "$response" | jq '.'
         exit 1
     fi
 
-    # Also check if we got empty or invalid response
     if ! echo "$response" | jq -e '.data.changeUserStatus' &>/dev/null; then
         echo "Error: Unexpected API response"
         echo "$response" | jq '.'
@@ -368,7 +347,6 @@ main() {
 
     echo "✓ GitHub status set to OOO until $date"
     if [[ -n "$emoji" ]] || [[ -n "$message" ]]; then
-        # Convert emoji for display
         local display_emoji
         display_emoji=$(emoji_shorthand_to_unicode "$emoji")
         echo "  Status: $display_emoji $message"
