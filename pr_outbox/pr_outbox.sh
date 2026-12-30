@@ -27,7 +27,8 @@ COMMANDS:
     add [BRANCH]     Create or update the draft for BRANCH (default: current)
                      and print its path
     list             List queued drafts (default command)
-    show [DRAFT]     Print a draft
+    show [DRAFT]     Print a draft ('--stat' appends a diffstat of the
+                     queued commits, like 'git show --stat')
     diff [DRAFT]     Diff the queued commits against the base, like the
                      PR's Files tab. Args after the draft (or '--') pass
                      through to 'git diff'
@@ -52,6 +53,9 @@ ADD OPTIONS:
 
 LIST OPTIONS:
     -q, --quiet           Print draft ids only
+
+SHOW OPTIONS:
+    --stat                Append a diffstat of the queued commits
 
 SEND OPTIONS:
     -a, --all             Send every queued draft
@@ -486,42 +490,37 @@ single_draft_arg() {
 }
 
 cmd_show() {
-    single_draft_arg "$@"
-    local file
-    file=$(resolve_draft "${1:-}")
-    cat "$file"
-}
-
-cmd_diff() {
-    local draft="" passthrough=()
+    local stat=0 draft=""
     while [[ $# -gt 0 ]]; do
         case $1 in
-            -h | --help)
-                usage
-                exit 0
-                ;;
-            --)
-                shift
-                passthrough+=("$@")
-                break
-                ;;
-            -*)
-                passthrough+=("$1")
-                shift
-                ;;
+            -h | --help) usage; exit 0 ;;
+            --stat) stat=1; shift ;;
+            -*) usage_error "Unknown option for show: $1" ;;
             *)
-                if [[ -z $draft ]]; then
-                    draft=$1
-                else
-                    passthrough+=("$1")
-                fi
+                [[ -z $draft ]] || usage_error "Expected at most one draft"
+                draft=$1
                 shift
                 ;;
         esac
     done
 
-    local file repo branch commit base remote
+    local file
     file=$(resolve_draft "$draft")
+    cat "$file"
+
+    if [[ $stat -eq 1 ]]; then
+        local repo rev base_ref
+        repo=$(get_field "$file" repo)
+        read -r rev base_ref <<< "$(draft_range "$file")"
+        echo
+        git -C "$repo" diff --stat "$base_ref...$rev"
+    fi
+}
+
+# Prints "<rev> <base_ref>" for the queued range of a draft.
+draft_range() {
+    local file=$1
+    local repo branch commit base remote
     repo=$(get_field "$file" repo)
     branch=$(get_field "$file" branch)
     commit=$(get_field "$file" commit)
@@ -553,6 +552,42 @@ cmd_diff() {
     else
         die "Base '$base' is unknown in $repo (tried '$remote/$base' and '$base')"
     fi
+
+    echo "$rev $base_ref"
+}
+
+cmd_diff() {
+    local draft="" passthrough=()
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            -h | --help)
+                usage
+                exit 0
+                ;;
+            --)
+                shift
+                passthrough+=("$@")
+                break
+                ;;
+            -*)
+                passthrough+=("$1")
+                shift
+                ;;
+            *)
+                if [[ -z $draft ]]; then
+                    draft=$1
+                else
+                    passthrough+=("$1")
+                fi
+                shift
+                ;;
+        esac
+    done
+
+    local file repo rev base_ref
+    file=$(resolve_draft "$draft")
+    repo=$(get_field "$file" repo)
+    read -r rev base_ref <<< "$(draft_range "$file")"
 
     git -C "$repo" diff "$base_ref...$rev" "${passthrough[@]}"
 }

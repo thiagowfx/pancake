@@ -16,7 +16,7 @@ With no command, `pr_outbox` lists the queued drafts. Every command accepts `-h`
 
 - `add [BRANCH]`: Create or update the draft for `BRANCH` (default: current) and print its path
 - `list`: List queued drafts (`-q` for ids only). This is the default command
-- `show [DRAFT]`: Print a draft
+- `show [DRAFT]`: Print a draft (`--stat` appends a diffstat of the queued commits, like `git show --stat`)
 - `diff [DRAFT]`: Diff the queued commits against the base, like the PR's Files tab. Args after the draft (or `--`) pass through to `git diff` (e.g. `pr_outbox diff --stat`)
 - `path [DRAFT]`: Print the path of a draft
 - `edit [DRAFT]`: Open a draft in the git editor (`GIT_EDITOR`, `core.editor`, `VISUAL`, `EDITOR`)

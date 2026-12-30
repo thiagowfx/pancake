@@ -30,7 +30,8 @@ list
 List queued drafts (default command)
 .TP
 show [DRAFT]
-Print a draft
+Print a draft ('\-\-stat' appends a diffstat of the
+queued commits, like 'git show \fB\-\-stat\fR')
 .TP
 diff [DRAFT]
 Diff the queued commits against the base, like the
@@ -79,6 +80,10 @@ Open the draft in the editor after writing it
 .TP
 \fB\-q\fR, \fB\-\-quiet\fR
 Print draft ids only
+.SS "SHOW OPTIONS:"
+.TP
+\fB\-\-stat\fR
+Append a diffstat of the queued commits
 .SS "SEND OPTIONS:"
 .TP
 \fB\-a\fR, \fB\-\-all\fR
