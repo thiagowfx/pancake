@@ -52,11 +52,6 @@ play_sound() {
     # If no sound system is available or sound fails, just continue silently
 }
 
-format_duration() {
-    local duration="$1"
-    echo "${duration// /}"
-}
-
 main() {
     local silent=false
     local duration=""
@@ -100,14 +95,13 @@ main() {
 
     # Validate that sleep accepts this duration format
     # Use a basic regex check for common invalid patterns
-    if [[ "$duration" =~ ^-.*$ ]] || [[ "$duration" =~ [^0-9smhd\ \.] ]]; then
+    if [[ "$duration" == -* ]] || [[ "$duration" =~ [^0-9smhd\ \.] ]]; then
         echo "Error: Invalid duration format: $duration" >&2
         echo "Run '$0 --help' for usage information." >&2
         exit 1
     fi
 
-    local formatted_duration
-    formatted_duration=$(format_duration "$duration")
+    local formatted_duration="${duration// /}"
 
     echo "Timer started for $formatted_duration..."
 

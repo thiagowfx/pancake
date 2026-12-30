@@ -141,7 +141,7 @@ main() {
     fi
 
     # Validate numeric arguments
-    if ! [[ "$interval" =~ ^[0-9]*\.?[0-9]+$ ]] || [[ "$interval" == "0" ]] || [[ "$interval" == "0.0" ]] || [[ "$interval" =~ ^0*\.?0*$ ]]; then
+    if ! [[ "$interval" =~ ^[0-9]*\.?[0-9]+$ ]] || [[ "$interval" =~ ^0*\.?0*$ ]]; then
         echo "Error: --interval must be a positive number"
         exit 1
     fi

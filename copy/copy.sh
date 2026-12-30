@@ -89,36 +89,13 @@ while [[ $# -gt 0 ]]; do
 done
 
 check_dependencies() {
-  local -a missing_deps=()
-
   if [[ "$(uname -s)" == "Darwin" ]]; then
     if ! command -v pbcopy &>/dev/null; then
-      missing_deps+=("pbcopy")
-    fi
-  else
-    # Linux: check for at least one clipboard tool
-    local has_clipboard_tool=false
-    # keep-sorted start
-    local -a clipboard_tools=("wl-copy" "xclip" "xsel")
-    # keep-sorted end
-
-    for tool in "${clipboard_tools[@]}"; do
-      if command -v "$tool" &>/dev/null; then
-        has_clipboard_tool=true
-        break
-      fi
-    done
-
-    if [[ "$has_clipboard_tool" == false ]]; then
-      echo "Error: No clipboard tool found. Install one of: ${clipboard_tools[*]}" >&2
+      echo "Error: Missing required dependencies: pbcopy" >&2
       exit 1
     fi
-  fi
-
-  if [[ ${#missing_deps[@]} -gt 0 ]]; then
-    echo "Error: Missing required dependencies: ${missing_deps[*]}" >&2
-    echo "Install them and try again." >&2
-    exit 1
+  else
+    get_clipboard_command > /dev/null
   fi
 }
 
@@ -140,8 +117,7 @@ get_clipboard_command() {
     fi
   done
 
-  # Should never reach here due to check_dependencies
-  echo "Error: No clipboard tool available" >&2
+  echo "Error: No clipboard tool found. Install one of: ${clipboard_tools[*]}" >&2
   exit 1
 }
 

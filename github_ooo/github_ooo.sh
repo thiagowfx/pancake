@@ -111,7 +111,7 @@ get_org_id() {
     local org_name="$1"
 
     local query
-    query=$(jq -n --arg org "$org_name" --arg login "$org_name" \
+    query=$(jq -n --arg login "$org_name" \
         '{query: "query { organization(login: \($login | @json)) { id } }"}')
 
     local response

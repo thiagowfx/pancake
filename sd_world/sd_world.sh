@@ -105,63 +105,38 @@ log_warning() {
 run_upgrade() {
     local manager_name="$1"
     shift
-    local cmd=("$@")
 
     CURRENT_UPGRADE="$manager_name"
     log "Upgrading $manager_name..."
-    log "Running: ${cmd[*]}"
+    log "Running: $*"
 
-    # Create a temporary file to capture output
-    local temp_output
-    temp_output=$(mktemp)
+    local exit_code=0
+    eval "$*" || exit_code=$?
+    CURRENT_UPGRADE=""
 
-    # Run the command in background to maintain control, showing output in real-time via tee
-    eval "${cmd[*]}" 2>&1 | tee "$temp_output" &
-    local cmd_pid=$!
-
-    # Wait for the command to complete, allowing interrupts
-    if wait "$cmd_pid"; then
-        # Success - output already shown via tee
-        rm -f "$temp_output"
+    if [[ $exit_code -eq 0 ]]; then
         log_success "$manager_name upgrade completed successfully"
-        CURRENT_UPGRADE=""
         return 0
-    else
-        local exit_code=$?
-
-        if [[ $exit_code -eq 130 ]] || [[ $exit_code -ge 128 ]]; then
-            # Interrupted by signal - clean up and show diagnostics
-            rm -f "$temp_output"
-            echo ""
-            log_warning "$manager_name upgrade interrupted"
-            CURRENT_UPGRADE=""
-            cleanup_and_exit
-        else
-            # Command failed - output already shown via tee
-            rm -f "$temp_output"
-            log_error "$manager_name upgrade failed"
-            CURRENT_UPGRADE=""
-            return 1
-        fi
     fi
+
+    if [[ $exit_code -ge 128 ]]; then
+        # Interrupted by signal - clean up and show diagnostics
+        echo ""
+        log_warning "$manager_name upgrade interrupted"
+        cleanup_and_exit
+    fi
+
+    log_error "$manager_name upgrade failed"
+    return 1
 }
 
 check_and_run() {
     local check_cmd="$1"
     local manager_name="$2"
     shift 2
-    local upgrade_cmd=("$@")
 
     if command -v "$check_cmd" >/dev/null 2>&1; then
-        if run_upgrade "$manager_name" "${upgrade_cmd[@]}"; then
-            return 0
-        else
-            local exit_code=$?
-            if [[ $exit_code -eq 130 ]]; then
-                return 130  # Interrupted
-            fi
-            return 1
-        fi
+        run_upgrade "$manager_name" "$@"
     else
         return 2  # Not available
     fi
@@ -176,9 +151,6 @@ handle_upgrade_result() {
     elif [[ $exit_code -eq 1 ]]; then
         failed_managers=$((failed_managers + 1))
         failed_list+=("$manager_name")
-    elif [[ $exit_code -eq 130 ]]; then
-        # Interrupted - skip this manager but continue
-        log_warning "Skipped $manager_name due to interrupt"
     fi
 
     if [[ $exit_code -ne 2 ]]; then
@@ -197,7 +169,7 @@ main() {
             echo ""
 
             # Alpine Linux
-            check_and_run "apk" "Alpine (apk)" doas apk update && doas apk upgrade
+            check_and_run "apk" "Alpine (apk)" "doas apk update && doas apk upgrade"
             handle_upgrade_result "Alpine (apk)"
 
             # Arch Linux
@@ -205,7 +177,7 @@ main() {
             handle_upgrade_result "Arch (pacman)"
 
             # Debian/Ubuntu
-            check_and_run "apt" "Debian/Ubuntu (apt)" sudo apt update && sudo apt upgrade -y && sudo apt autoremove -y
+            check_and_run "apt" "Debian/Ubuntu (apt)" "sudo apt update && sudo apt upgrade -y && sudo apt autoremove -y"
             handle_upgrade_result "Debian/Ubuntu (apt)"
             ;;
 
@@ -214,7 +186,7 @@ main() {
             echo ""
 
             # Homebrew
-            check_and_run "brew" "Homebrew" brew upgrade -y && brew upgrade -y --fetch-HEAD && brew cleanup
+            check_and_run "brew" "Homebrew" "brew upgrade -y && brew upgrade -y --fetch-HEAD && brew cleanup"
             handle_upgrade_result "Homebrew"
 
             # Mac App Store

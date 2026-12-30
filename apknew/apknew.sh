@@ -102,13 +102,8 @@ process_file() {
                 return 0
                 ;;
             r|R|replace)
-                if [[ -f "$original" ]]; then
-                    echo "Replacing $original with $new_file..."
-                    mv "$new_file" "$original"
-                else
-                    echo "Creating $original from $new_file..."
-                    mv "$new_file" "$original"
-                fi
+                echo "Replacing $original with $new_file..."
+                mv "$new_file" "$original"
                 echo "Done."
                 return 0
                 ;;

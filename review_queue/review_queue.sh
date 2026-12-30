@@ -110,8 +110,7 @@ parse_since_date() {
 
 fetch_prs() {
     local include_draft="$1"
-    local include_team="$2"
-    local team_slug="$3"
+    local include_teams="$2"
 
     local query_str="review-requested:@me is:pr is:open"
     if [[ "$include_draft" != "true" ]]; then
@@ -178,7 +177,7 @@ fetch_prs() {
         teams: ([.reviewRequests.nodes[].requestedReviewer | select(.__typename == "Team") | .slug])
     }]'
 
-    if [[ "$include_team" != "true" && -z "$team_slug" ]]; then
+    if [[ "$include_teams" != "true" ]]; then
         jq_filter="${jq_filter} | [.[] | select(.hasDirectRequest)]"
     fi
 
@@ -439,13 +438,12 @@ main() {
 
     check_dependencies
 
-    local team_slug=""
     if [[ ${#team_slugs[@]} -gt 0 ]]; then
-        team_slug="set"
+        include_team=true
     fi
 
     local prs
-    prs=$(fetch_prs "$include_draft" "$include_team" "$team_slug")
+    prs=$(fetch_prs "$include_draft" "$include_team")
 
     # Apply filters
     if [[ ${#team_slugs[@]} -gt 0 ]]; then

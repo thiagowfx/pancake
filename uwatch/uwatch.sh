@@ -61,7 +61,7 @@ main() {
                 command_args+=("$@")
                 break
                 ;;
-            -n|--interval|-d|--differences|-q|--equexit|-s|--shotsdir)
+            -n|--interval)
                 # watch options that take a value
                 watch_args+=("$1" "$2")
                 shift 2

@@ -448,22 +448,8 @@ main() {
     read -ra args <<< "$(get_player_args "$player" "$url")"
 
     if [[ "$background" == true ]]; then
-        echo "Starting $station radio in background using $player..."
+        launch_station "$station" "$player"
         echo "Stop with: radio --kill $station"
-
-        # Create a wrapper script with 'radio-' in the name for easy identification
-        local wrapper_script="/tmp/radio-$station-$$"
-        cat > "$wrapper_script" << EOF
-#!/bin/bash
-exec -a "radio-$station" "$player" ${args[@]}
-EOF
-        chmod +x "$wrapper_script"
-
-        nohup "$wrapper_script" >/dev/null 2>&1 &
-        disown
-
-        # Clean up wrapper script after a delay
-        (sleep 2 && rm -f "$wrapper_script") &
     else
         echo "Streaming $station radio using $player..."
         echo "Press Ctrl+C to stop"
