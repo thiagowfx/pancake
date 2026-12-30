@@ -20,6 +20,11 @@ hand, or let an agent write it: 'add' prints its path.
 \&'add' snapshots the branch tip and pins it under refs/pr_outbox/, so the
 draft survives 'git branch \fB\-D\fR' and worktree removal. Run 'add' again to
 refresh the snapshot. 'send' refuses a draft whose branch moved since then.
+.PP
+In a fork, the PR goes to the parent repository. A fork has an 'upstream'
+remote for a different repository than the push remote. 'send' opens the PR
+there, and the base is compared against 'upstream'. 'gh' does not support
+forks owned by an organization.
 .SS "COMMANDS:"
 .TP
 add [BRANCH]
@@ -63,7 +68,8 @@ PR title (default: first commit subject since base)
 Read the PR body from FILE ('\-' for stdin)
 .TP
 \fB\-b\fR, \fB\-\-base\fR BRANCH
-Base branch (default: origin/HEAD, main, or master)
+Base branch (default: origin/HEAD, main, or master;
+a fork tries upstream/HEAD first)
 .TP
 \fB\-r\fR, \fB\-\-remote\fR REMOTE
 Remote to push to (default: origin)

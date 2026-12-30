@@ -31,7 +31,7 @@ With no command, `pr_outbox` lists the queued drafts. Every command accepts `-h`
 
 - `-t, --title TITLE`: PR title (default: first commit subject since base)
 - `-F, --body-file FILE`: Read the PR body from `FILE` (`-` for stdin)
-- `-b, --base BRANCH`: Base branch (default: `origin/HEAD`, `main`, or `master`)
+- `-b, --base BRANCH`: Base branch (default: `origin/HEAD`, `main`, or `master`; a [fork](#forks) tries `upstream/HEAD` first)
 - `-r, --remote REMOTE`: Remote to push to (default: `origin`)
 - `-d, --draft` / `--ready`: Open the PR as a draft, or as ready for review (default)
 - `-e, --edit`: Open the draft in the git editor after writing it
@@ -44,6 +44,19 @@ With no command, `pr_outbox` lists the queued drafts. Every command accepts `-h`
 - `-i, --interactive`: Ask before each draft (`y`, `N`, or `q` to stop)
 - `-n, --dry-run`: Show what would happen, change nothing
 - `-f, --force`: Send outside business hours
+
+## Forks
+
+With `origin` = your fork and `upstream` = the original repository, `send` pushes to `origin` and opens the PR in `upstream`:
+
+```bash
+gh pr create --repo github.com/sweet/syrup --head stack:pancake/flip --base main
+```
+
+- A fork is a repository with an `upstream` remote on the same host as the push remote, for a different repository. SSH and HTTPS URLs work.
+- `add`, `diff` and `send` compare against `upstream/<base>`, so a stale `main` on the fork does not matter. Run `git fetch upstream` to keep it current.
+- Without an `upstream` remote, or with `-r upstream`, nothing changes.
+- `gh` does not support forks owned by an organization ([cli/cli#10093](https://github.com/cli/cli/issues/10093)).
 
 ## Business hours
 

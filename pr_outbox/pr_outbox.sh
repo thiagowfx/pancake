@@ -23,6 +23,11 @@ hand, or let an agent write it: 'add' prints its path.
 draft survives 'git branch -D' and worktree removal. Run 'add' again to
 refresh the snapshot. 'send' refuses a draft whose branch moved since then.
 
+In a fork, the PR goes to the parent repository. A fork has an 'upstream'
+remote for a different repository than the push remote. 'send' opens the PR
+there, and the base is compared against 'upstream'. 'gh' does not support
+forks owned by an organization.
+
 COMMANDS:
     add [BRANCH]     Create or update the draft for BRANCH (default: current)
                      and print its path
@@ -45,7 +50,8 @@ COMMANDS:
 ADD OPTIONS:
     -t, --title TITLE     PR title (default: first commit subject since base)
     -F, --body-file FILE  Read the PR body from FILE ('-' for stdin)
-    -b, --base BRANCH     Base branch (default: origin/HEAD, main, or master)
+    -b, --base BRANCH     Base branch (default: origin/HEAD, main, or master;
+                          a fork tries upstream/HEAD first)
     -r, --remote REMOTE   Remote to push to (default: origin)
     -d, --draft           Open the PR as a draft
         --ready           Open the PR as ready for review (default)
@@ -173,15 +179,44 @@ draft_id() {
     echo "$(repo_slug "$1")__${2//\//\~}"
 }
 
-default_base() {
-    local ref b
-    ref=$(git -C "$1" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2> /dev/null || true)
-    if [[ -n $ref ]]; then
-        echo "${ref#*/}"
-        return
+# Prints "<host> <owner>/<repo>" for an SSH or HTTPS remote URL, nothing for a
+# local path.
+parse_remote_url() {
+    local url=${1%/}
+    url=${url%.git}
+    if [[ $url =~ ^[a-z+]+://([^/@]*@)?([^/:]+)(:[0-9]+)?/([^/]+/[^/]+)$ ]]; then
+        echo "${BASH_REMATCH[2]} ${BASH_REMATCH[4]}"
+    elif [[ $url =~ ^([^/@]*@)?([^/:]+):/?([^/]+/[^/]+)$ ]]; then
+        echo "${BASH_REMATCH[2]} ${BASH_REMATCH[3]}"
     fi
+}
+
+# In a fork, prints "<host>/<owner>/<repo> <fork owner>": the parent for
+# 'gh --repo' and the owner for 'gh --head'. Reads only the local config.
+fork_info() {
+    local repo=$1 remote=$2 url host path parent_host parent_path
+    [[ $remote != "upstream" ]] || return 0
+    url=$(git -C "$repo" remote get-url --push "$remote" 2> /dev/null) || return 0
+    read -r host path <<< "$(parse_remote_url "$url")"
+    url=$(git -C "$repo" remote get-url upstream 2> /dev/null) || return 0
+    read -r parent_host parent_path <<< "$(parse_remote_url "$url")"
+    [[ -n $path && $host == "$parent_host" && $path != "$parent_path" ]] || return 0
+    echo "$parent_host/$parent_path ${path%%/*}"
+}
+
+default_base() {
+    local repo=$1 remote=$2 ref name b
+    local heads=(origin)
+    [[ -z $(fork_info "$repo" "$remote") ]] || heads=(upstream origin)
+    for name in "${heads[@]}"; do
+        ref=$(git -C "$repo" symbolic-ref --quiet --short "refs/remotes/$name/HEAD" 2> /dev/null || true)
+        if [[ -n $ref ]]; then
+            echo "${ref#*/}"
+            return
+        fi
+    done
     for b in main master; do
-        if git -C "$1" show-ref --verify --quiet "refs/heads/$b"; then
+        if git -C "$repo" show-ref --verify --quiet "refs/heads/$b"; then
             echo "$b"
             return
         fi
@@ -214,15 +249,19 @@ branch_state() {
     fi
 }
 
-# Commits on rev that are not on base. Prefers the remote base; prints
-# nothing when neither base is known locally.
-base_range() {
-    local repo=$1 rev=$2 base=$3 remote=$4
-    if git -C "$repo" rev-parse --verify --quiet "refs/remotes/$remote/$base" > /dev/null; then
-        echo "$remote/$base..$rev"
-    elif git -C "$repo" rev-parse --verify --quiet "refs/heads/$base" > /dev/null; then
-        echo "$base..$rev"
-    fi
+# The ref to compare against: the base on 'upstream' in a fork, else on the
+# push remote, else the local branch. Prints nothing when none exists.
+find_base_ref() {
+    local repo=$1 base=$2 remote=$3 ref
+    local refs=("refs/remotes/$remote/$base" "refs/heads/$base")
+    [[ -z $(fork_info "$repo" "$remote") ]] || refs=("refs/remotes/upstream/$base" "${refs[@]}")
+    for ref in "${refs[@]}"; do
+        if git -C "$repo" rev-parse --verify --quiet "$ref" > /dev/null; then
+            ref=${ref#refs/remotes/}
+            echo "${ref#refs/heads/}"
+            return
+        fi
+    done
 }
 
 default_title() {
@@ -387,13 +426,14 @@ cmd_add() {
         draft=${draft:-$(get_field "$file" draft)}
         [[ $set_title -eq 1 ]] || title=$(get_field "$file" title)
     fi
-    base=${base:-$(default_base "$repo")}
     remote=${remote:-origin}
+    base=${base:-$(default_base "$repo" "$remote")}
     draft=${draft:-false}
     [[ $branch != "$base" ]] || die "Branch '$branch' is the base branch. Check out a feature branch first."
 
-    local range
-    range=$(base_range "$repo" "$commit" "$base" "$remote")
+    local base_ref range
+    base_ref=$(find_base_ref "$repo" "$base" "$remote")
+    range=${base_ref:+$base_ref..$commit}
     if [[ -n $range && $(git -C "$repo" rev-list --count "$range") -eq 0 ]]; then
         die "Branch '$branch' has no commits ahead of '$base'. Nothing to send."
     fi
@@ -545,13 +585,8 @@ draft_range() {
     fi
 
     local base_ref
-    if git -C "$repo" rev-parse --verify --quiet "refs/remotes/$remote/$base" > /dev/null; then
-        base_ref="$remote/$base"
-    elif git -C "$repo" rev-parse --verify --quiet "refs/heads/$base" > /dev/null; then
-        base_ref=$base
-    else
-        die "Base '$base' is unknown in $repo (tried '$remote/$base' and '$base')"
-    fi
+    base_ref=$(find_base_ref "$repo" "$base" "$remote")
+    [[ -n $base_ref ]] || die "Base '$base' is unknown in $repo"
 
     echo "$rev $base_ref"
 }
@@ -714,7 +749,11 @@ send_one() {
         return 1
     fi
 
-    local gh_args=(pr create --head "$branch" --base "$base" --title "$title")
+    local parent owner head=$branch
+    read -r parent owner <<< "$(fork_info "$repo" "$remote")"
+    [[ -z $parent ]] || head="$owner:$branch"
+    local gh_args=(pr create --head "$head" --base "$base" --title "$title")
+    [[ -z $parent ]] || gh_args+=(--repo "$parent")
     [[ $draft != "true" ]] || gh_args+=(--draft)
 
     if [[ $dry_run -eq 1 ]]; then
