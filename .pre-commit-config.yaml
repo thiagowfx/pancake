@@ -46,15 +46,15 @@ repos:
     hooks:
       - id: misspell
   - repo: https://github.com/google/keep-sorted
-    rev: 339d935575ef7d92f2c9b4df9ce4b724d73c9201  # frozen: v0.9.1
+    rev: 2073fa43223dc41f12a10a024ea7f4295e0ae6cb  # frozen: v0.12.0
     hooks:
       - id: keep-sorted
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: 745eface02aef23e168a8afb6b5737818efbea95  # frozen: v0.11.0.1
+    rev: 8dc88d495a00d8777322d609d3bbeb32fe16bfda  # frozen: v0.12.0.1
     hooks:
       - id: shellcheck
   - repo: https://github.com/woodruffw/zizmor-pre-commit
-    rev: cef8b8350da46d8114c7e6b7272aebdccdf193ce  # frozen: v1.30.0
+    rev: a8821fe59d8acea05adef9c37bbe982230518200  # frozen: v1.34.0
     hooks:
       - id: zizmor
   - repo: https://github.com/zimbatm/mdsh
