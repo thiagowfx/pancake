@@ -13,8 +13,8 @@ Simply run the script:
 ## Supported Systems
 
 ### Linux
-- **Alpine Linux**: `apk update && apk upgrade` (with `doas`)
-- **Arch Linux**: `pacman -Syu --noconfirm` (with `sudo`)
+- **Alpine Linux**: `apk update && apk upgrade` (with `doas`; `apk del` already removes orphaned dependencies, so no autoremove step is needed)
+- **Arch Linux**: `pacman -Syu --noconfirm` (with `sudo`), then remove orphaned packages with `pacman -Qtdq | pacman -Rns`
 - **Debian/Ubuntu**: `apt update && apt upgrade -y && apt autoremove -y` (with `sudo`)
 
 ### macOS

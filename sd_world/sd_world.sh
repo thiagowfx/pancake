@@ -164,6 +164,16 @@ update_myrepos() {
     return "$status"
 }
 
+# pacman -Qtdq exits 1 when no orphans exist.
+# shellcheck disable=SC2329  # invoked through run_upgrade's eval
+upgrade_pacman() {
+    sudo pacman -Syu --noconfirm || return 1
+
+    local orphans
+    orphans=$(pacman -Qtdq || true)
+    [[ -z "$orphans" ]] || echo "$orphans" | sudo pacman -Rns --noconfirm -
+}
+
 handle_upgrade_result() {
     local exit_code=$?
     local manager_name="$1"
@@ -195,7 +205,7 @@ main() {
             handle_upgrade_result "Alpine (apk)"
 
             # Arch Linux
-            check_and_run "pacman" "Arch (pacman)" sudo pacman -Syu --noconfirm
+            check_and_run "pacman" "Arch (pacman)" upgrade_pacman
             handle_upgrade_result "Arch (pacman)"
 
             # Debian/Ubuntu
