@@ -34,13 +34,16 @@ With no command, `pr_outbox` lists the queued drafts. Every command accepts `-h`
 - `-b, --base BRANCH`: Base branch (default: `origin/HEAD`, `main`, or `master`; a [fork](#forks) tries `upstream/HEAD` first)
 - `-r, --remote REMOTE`: Remote to push to (default: `origin`)
 - `-d, --draft` / `--ready`: Open the PR as a draft, or as ready for review (default)
+- `--at TIME`: [Schedule](#scheduled-sends) the draft: `"YYYY-MM-DD HH:MM"` (local time) or `now`
+- `--no-at`: Remove the schedule
 - `-e, --edit`: Open the draft in the git editor after writing it
 
 `add` refuses the base branch and a branch with no commits ahead of the base.
 
 `send`:
 
-- `-a, --all`: Send every queued draft
+- `-a, --all`: Send every queued draft, scheduled or not
+- `--due`: Send [scheduled](#scheduled-sends) drafts whose time has passed
 - `-i, --interactive`: Ask before each draft (`y`, `N`, or `q` to stop)
 - `-n, --dry-run`: Show what would happen, change nothing
 - `-f, --force`: Send outside business hours
@@ -65,6 +68,29 @@ gh pr create --repo github.com/sweet/syrup --head stack:pancake/flip --base main
 
 - `PR_OUTBOX_HOURS`: local hours, end excluded (default: `09-18`)
 - `PR_OUTBOX_DAYS`: ISO weekdays, `1`=Monday ... `7`=Sunday (default: `1-5`)
+
+## Scheduled sends
+
+Scheduling is opt-in, per draft:
+
+```bash
+pr_outbox add --at "2027-01-04 09:00"   # not before Monday 09:00
+pr_outbox add --at now                  # next time the window is open
+pr_outbox add --no-at                   # back to manual
+```
+
+Nothing runs in the background. `send --due` does the sending, when you (or something of yours) run it:
+
+```bash
+pr_outbox send --due
+```
+
+- The time means "not before". A missed draft goes out on the next run.
+- Outside business hours, and when nothing is due, it prints nothing and exits 0.
+- A due draft with an empty body is skipped.
+- A draft without `send_at` is never sent by `--due`.
+
+`list` shows `[scheduled ...]` or `[due since ...]`. The time is the `send_at:` header field, which is absent on unscheduled drafts.
 
 ## Drafts
 

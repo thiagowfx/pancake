@@ -14,9 +14,12 @@ Prepare PR drafts for local branches while offline or outside business
 hours. Send them all at once, or one by one, when it is a good time.
 Preparing a draft never touches the network.
 
+A draft can be scheduled with 'add --at'. Nothing runs in the background:
+'send --due' sends the scheduled drafts whose time has passed.
+
 Drafts live in one global outbox, so a single 'send --all' covers every
 repository. A draft is a markdown file: a small header (repo, branch, commit,
-base, remote, draft, title) between '---' lines, then the PR body. Edit it by
+base, remote, draft, title, send_at) between '---' lines, then the PR body. Edit it by
 hand, or let an agent write it: 'add' prints its path.
 
 'add' snapshots the branch tip and pins it under refs/pr_outbox/, so the
@@ -58,6 +61,9 @@ ADD OPTIONS:
     -r, --remote REMOTE   Remote to push to (default: origin)
     -d, --draft           Open the PR as a draft
         --ready           Open the PR as ready for review (default)
+        --at TIME         Schedule for 'send --due': "YYYY-MM-DD HH:MM"
+                          (local time) or 'now'
+        --no-at           Remove the schedule
     -e, --edit            Open the draft in the editor after writing it
 
 LIST OPTIONS:
@@ -67,7 +73,10 @@ SHOW OPTIONS:
     --stat                Append a diffstat of the queued commits
 
 SEND OPTIONS:
-    -a, --all             Send every queued draft
+    -a, --all             Send every queued draft, scheduled or not
+        --due             Send scheduled drafts whose time has passed. Skips
+                          drafts with an empty body. Does nothing outside
+                          business hours
     -i, --interactive     Ask before each draft
     -n, --dry-run         Show what would happen, change nothing
     -f, --force           Send outside business hours
@@ -109,6 +118,8 @@ EXAMPLES:
     $cmd add pancake/flip -b develop -d   Queue another branch as a draft PR
     $cmd send -n --all                    Rehearse sending everything
     $cmd send --all                       Send everything
+    $cmd add --at "2027-01-04 09:00"      Schedule for Monday morning
+    $cmd send --due                       Send what is due
     $cmd send -i --all                    Send one by one, with a prompt
     $cmd send pancake/flip                Send one draft, by branch name
 
@@ -325,8 +336,25 @@ get_body() {
     awk 'f == 2 { print; next } $0 == "---" { f++ }' "$1" | sed '/./,$!d'
 }
 
+# Prints "due", "later", "invalid", or nothing for an unscheduled draft.
+schedule_state() {
+    local at=$1 now
+    [[ -n $at ]] || return 0
+    if [[ ! $at =~ ^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])\ ([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
+        echo "invalid"
+        return
+    fi
+    now=$(date '+%Y-%m-%d %H:%M')
+    if [[ $at > $now ]]; then
+        echo "later"
+    else
+        echo "due"
+    fi
+}
+
 write_draft() {
     local file=$1 repo=$2 branch=$3 commit=$4 base=$5 remote=$6 draft=$7 title=$8 body_file=$9
+    local send_at=${10}
     {
         echo "---"
         echo "repo: $repo"
@@ -336,6 +364,7 @@ write_draft() {
         echo "remote: $remote"
         echo "draft: $draft"
         echo "title: $title"
+        [[ -z $send_at ]] || echo "send_at: $send_at"
         echo "---"
         echo
         cat "$body_file"
@@ -396,8 +425,8 @@ resolve_draft() {
 }
 
 cmd_add() {
-    local branch="" base="" title="" body_src="" remote="" draft=""
-    local set_title=0 set_body=0 edit=0
+    local branch="" base="" title="" body_src="" remote="" draft="" send_at=""
+    local set_title=0 set_body=0 set_at=0 edit=0
     local positional=()
 
     while [[ $# -gt 0 ]]; do
@@ -408,6 +437,8 @@ cmd_add() {
             -r | --remote) need_value "$1" $#; remote=$2; shift 2 ;;
             -d | --draft) draft=true; shift ;;
             --ready) draft=false; shift ;;
+            --at) need_value "$1" $#; [[ -n $2 ]] || usage_error "--at needs a value"; send_at=$2; set_at=1; shift 2 ;;
+            --no-at) send_at=""; set_at=1; shift ;;
             -e | --edit) edit=1; shift ;;
             -h | --help) usage; exit 0 ;;
             --) shift; positional+=("$@"); break ;;
@@ -417,6 +448,12 @@ cmd_add() {
     done
     [[ ${#positional[@]} -le 1 ]] || usage_error "add takes one branch, got: ${positional[*]}"
     branch=${positional[0]:-}
+
+    if [[ $send_at == "now" ]]; then
+        send_at=$(date '+%Y-%m-%d %H:%M')
+    elif [[ -n $send_at && $(schedule_state "$send_at") == "invalid" ]]; then
+        usage_error "--at must be 'YYYY-MM-DD HH:MM' or 'now', got '$send_at'"
+    fi
 
     local repo dir id file
     repo=$(repo_root)
@@ -459,6 +496,7 @@ cmd_add() {
         remote=${remote:-$(get_field "$file" remote)}
         draft=${draft:-$(get_field "$file" draft)}
         [[ $set_title -eq 1 ]] || title=$(get_field "$file" title)
+        [[ $set_at -eq 1 ]] || send_at=$(get_field "$file" send_at)
     fi
     remote=${remote:-origin}
     base=${base:-$(default_base "$repo" "$remote")}
@@ -486,9 +524,9 @@ cmd_add() {
             message="Updated $id, snapshot ${old_commit:0:7} → ${commit:0:7}"
         fi
     fi
-    write_draft "$file" "$repo" "$branch" "$commit" "$base" "$remote" "$draft" "$title" "$body_tmp"
+    write_draft "$file" "$repo" "$branch" "$commit" "$base" "$remote" "$draft" "$title" "$body_tmp" "$send_at"
 
-    echo "$message: ${title:-(no title)}" >&2
+    echo "$message: ${title:-(no title)}${send_at:+ (scheduled $send_at)}" >&2
     echo "$file"
 
     if [[ $edit -eq 1 ]]; then
@@ -526,6 +564,13 @@ cmd_list() {
         flag=""
         [[ $(get_field "$file" draft) != "true" ]] || flag+="  [draft]"
         [[ -n $(get_body "$file") ]] || flag+="  [no body]"
+        local at
+        at=$(get_field "$file" send_at)
+        case $(schedule_state "$at") in
+            due) flag+="  [due since $at]" ;;
+            later) flag+="  [scheduled $at]" ;;
+            invalid) flag+="  [invalid send_at: $at]" ;;
+        esac
         case $(branch_state "$repo" "$branch" "$commit") in
             missing) flag+="  [repo missing]" ;;
             deleted) flag+="  [branch deleted, snapshot kept]" ;;
@@ -849,12 +894,13 @@ send_one() {
 }
 
 cmd_send() {
-    local all=0 interactive=0 dry_run=0 force=0
+    local all=0 due=0 interactive=0 dry_run=0 force=0
     local targets=()
 
     while [[ $# -gt 0 ]]; do
         case $1 in
             -a | --all) all=1; shift ;;
+            --due) due=1; shift ;;
             -i | --interactive) interactive=1; shift ;;
             -n | --dry-run) dry_run=1; shift ;;
             -f | --force) force=1; shift ;;
@@ -868,8 +914,11 @@ cmd_send() {
     if [[ $all -eq 1 && ${#targets[@]} -gt 0 ]]; then
         usage_error "Use either --all or draft names, not both"
     fi
+    if [[ $due -eq 1 ]] && [[ $all -eq 1 || ${#targets[@]} -gt 0 ]]; then
+        usage_error "--due takes no --all and no draft names"
+    fi
 
-    if [[ $all -eq 0 && ${#targets[@]} -eq 0 ]] && ! git rev-parse --git-dir &> /dev/null; then
+    if [[ $all -eq 0 && $due -eq 0 && ${#targets[@]} -eq 0 ]] && ! git rev-parse --git-dir &> /dev/null; then
         usage_error "Not inside a git repository. Name a draft, or use --all."
     fi
 
@@ -877,14 +926,23 @@ cmd_send() {
     local window
     window=$(business_window)
     if [[ $force -eq 0 && $dry_run -eq 0 ]] && ! within_business_hours; then
+        [[ $due -eq 0 ]] || return 0
         die "It is $(date '+%a %H:%M'), outside business hours ($window)." \
             "The drafts stay queued. Use --force to send anyway."
     fi
 
-    [[ $dry_run -eq 1 ]] || check_dependencies gh
-
     local files=() file target
-    if [[ $all -eq 1 ]]; then
+    if [[ $due -eq 1 ]]; then
+        shopt -s nullglob
+        for file in "$(outbox_dir)"/*.md; do
+            case $(schedule_state "$(get_field "$file" send_at)") in
+                due) files+=("$file") ;;
+                invalid) echo "Warning: invalid send_at in $file" >&2 ;;
+            esac
+        done
+        shopt -u nullglob
+        [[ ${#files[@]} -gt 0 ]] || return 0
+    elif [[ $all -eq 1 ]]; then
         shopt -s nullglob
         files=("$(outbox_dir)"/*.md)
         shopt -u nullglob
@@ -902,8 +960,17 @@ cmd_send() {
         done
     fi
 
+    [[ $dry_run -eq 1 ]] || check_dependencies gh
+
     local sent=0 failed=0 skipped=0 rc
     for file in "${files[@]}"; do
+        # Nobody reviews a scheduled send, so an unfinished draft waits.
+        if [[ $due -eq 1 && -z $(get_body "$file") ]]; then
+            echo "● $(basename "$file" .md)"
+            echo "    - Skipped: empty body"
+            skipped=$((skipped + 1))
+            continue
+        fi
         rc=0
         send_one "$file" "$interactive" "$dry_run" || rc=$?
         case $rc in
@@ -916,7 +983,7 @@ cmd_send() {
 
     echo
     if [[ $dry_run -eq 1 ]]; then
-        echo "Dry run: $sent ready, $failed with problems."
+        echo "Dry run: $sent ready, $failed with problems, $skipped skipped."
     else
         echo "Sent: $sent, failed: $failed, skipped: $skipped."
     fi

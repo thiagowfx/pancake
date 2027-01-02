@@ -12,9 +12,12 @@ Prepare PR drafts for local branches while offline or outside business
 hours. Send them all at once, or one by one, when it is a good time.
 Preparing a draft never touches the network.
 .PP
+A draft can be scheduled with 'add \fB\-\-at\fR'. Nothing runs in the background:
+\&'send \fB\-\-due\fR' sends the scheduled drafts whose time has passed.
+.PP
 Drafts live in one global outbox, so a single 'send \fB\-\-all\fR' covers every
 repository. A draft is a markdown file: a small header (repo, branch, commit,
-base, remote, draft, title) between '\-\-\-' lines, then the PR body. Edit it by
+base, remote, draft, title, send_at) between '\-\-\-' lines, then the PR body. Edit it by
 hand, or let an agent write it: 'add' prints its path.
 .PP
 \&'add' snapshots the branch tip and pins it under refs/pr_outbox/, so the
@@ -83,6 +86,13 @@ Open the PR as a draft
 \fB\-\-ready\fR
 Open the PR as ready for review (default)
 .TP
+\fB\-\-at\fR TIME
+Schedule for 'send \fB\-\-due\fR': "YYYY\-MM\-DD HH:MM"
+(local time) or 'now'
+.TP
+\fB\-\-no\-at\fR
+Remove the schedule
+.TP
 \fB\-e\fR, \fB\-\-edit\fR
 Open the draft in the editor after writing it
 .SS "LIST OPTIONS:"
@@ -96,7 +106,12 @@ Append a diffstat of the queued commits
 .SS "SEND OPTIONS:"
 .TP
 \fB\-a\fR, \fB\-\-all\fR
-Send every queued draft
+Send every queued draft, scheduled or not
+.TP
+\fB\-\-due\fR
+Send scheduled drafts whose time has passed. Skips
+drafts with an empty body. Does nothing outside
+business hours
 .TP
 \fB\-i\fR, \fB\-\-interactive\fR
 Ask before each draft
@@ -163,6 +178,12 @@ Rehearse sending everything
 .TP
 pr_outbox send \fB\-\-all\fR
 Send everything
+.TP
+pr_outbox add \fB\-\-at\fR "2027\-01\-04 09:00"
+Schedule for Monday morning
+.TP
+pr_outbox send \fB\-\-due\fR
+Send what is due
 .TP
 pr_outbox send \fB\-i\fR \fB\-\-all\fR
 Send one by one, with a prompt
