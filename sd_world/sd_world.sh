@@ -21,6 +21,9 @@ macOS (Homebrew brew, Mac App Store mas, System Updates
 softwareupdate), Cross-platform (Claude Code, pi, myrepos), and
 Editors (Neovim lazy.nvim, VS Code extensions).
 
+For myrepos, it updates the repositories in ~/.mrconfig, then those in each
+.mrconfig file listed in ~/.mrtrust.
+
 OPTIONS:
     -h, --help    Show this help message and exit
 
@@ -139,6 +142,28 @@ check_and_run() {
     fi
 }
 
+# mr reads only ~/.mrconfig and the .mrconfig of the current directory (or its
+# parents). ~/.mrtrust grants trust, but does not make mr visit the listed files.
+# shellcheck disable=SC2329  # invoked through run_upgrade's eval
+update_myrepos() {
+    local status=0 config
+
+    (cd ~ && mr --stats update) || status=1
+
+    [[ -f ~/.mrtrust ]] || return "$status"
+
+    # fd 3 keeps stdin free for mr
+    while read -r config <&3 || [[ -n "$config" ]]; do
+        [[ "$config" == \#* ]] && continue
+        config="${config/#\~\//$HOME/}"
+        [[ "$config" == */.mrconfig && "$config" != "$HOME/.mrconfig" && -f "$config" ]] || continue
+        log "Updating $config..."
+        (cd "${config%/*}" && mr --stats update) || status=1
+    done 3< ~/.mrtrust
+
+    return "$status"
+}
+
 handle_upgrade_result() {
     local exit_code=$?
     local manager_name="$1"
@@ -208,7 +233,7 @@ main() {
     check_and_run "pi" "pi" pi update --extensions
     handle_upgrade_result "pi"
 
-    check_and_run "mr" "myrepos" "cd ~ && mr --stats update"
+    check_and_run "mr" "myrepos" update_myrepos
     handle_upgrade_result "myrepos"
 
     check_and_run "nvim" "Neovim (lazy.nvim)" NVIM_LOG_FILE=/dev/null nvim --headless '+Lazy! sync' +qa

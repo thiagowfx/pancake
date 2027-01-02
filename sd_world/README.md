@@ -25,7 +25,7 @@ Simply run the script:
 ### Cross-platform
 - **Claude Code**: `claude update`
 - **pi**: `pi update --extensions`
-- **myrepos**: `cd ~ && mr --stats update`
+- **myrepos**: `mr --stats update` in `~`, then in the directory of each `.mrconfig` listed in `~/.mrtrust`
 - **VS Code**: `code --update-extensions`
 
 ## Example Output
