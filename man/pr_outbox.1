@@ -25,6 +25,9 @@ In a fork, the PR goes to the parent repository. A fork has an 'upstream'
 remote for a different repository than the push remote. 'send' opens the PR
 there, and the base is compared against 'upstream'. 'gh' does not support
 forks owned by an organization.
+.PP
+Without write access to 'origin', 'send' forks the repository. The fork
+becomes 'origin' and the original repository becomes 'upstream'.
 .SS "COMMANDS:"
 .TP
 add [BRANCH]

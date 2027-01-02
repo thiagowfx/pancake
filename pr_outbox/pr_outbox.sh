@@ -28,6 +28,9 @@ remote for a different repository than the push remote. 'send' opens the PR
 there, and the base is compared against 'upstream'. 'gh' does not support
 forks owned by an organization.
 
+Without write access to 'origin', 'send' forks the repository. The fork
+becomes 'origin' and the original repository becomes 'upstream'.
+
 COMMANDS:
     add [BRANCH]     Create or update the draft for BRANCH (default: current)
                      and print its path
@@ -202,6 +205,37 @@ fork_info() {
     read -r parent_host parent_path <<< "$(parse_remote_url "$url")"
     [[ -n $path && $host == "$parent_host" && $path != "$parent_path" ]] || return 0
     echo "$parent_host/$parent_path ${path%%/*}"
+}
+
+# Forks the repository of origin when the account cannot push to it: the fork
+# becomes 'origin', the original 'upstream'. Fails when it did not fork.
+fork_on_denied() {
+    local repo=$1 remote=$2 url host path fork
+    [[ $remote == "origin" ]] || return 1
+    ! git -C "$repo" remote get-url upstream &> /dev/null || return 1
+    url=$(git -C "$repo" remote get-url "$remote" 2> /dev/null) || return 1
+    read -r host path <<< "$(parse_remote_url "$url")"
+    [[ -n $path ]] || return 1
+    # A failed push alone can be a hook or the network, so ask GitHub.
+    [[ $(gh api --hostname "$host" "repos/$path" --jq .permissions.push) == "false" ]] || return 1
+
+    echo "    ! No write access to $path, forking it"
+    # GitHub answers with the existing fork when there is one.
+    fork=$(gh api --hostname "$host" --method POST "repos/$path/forks" --jq .full_name) || return 1
+    git -C "$repo" remote rename origin upstream || return 1
+    git -C "$repo" remote add origin "${url/"$path"/$fork}" || return 1
+    echo "    ! origin is now $fork, upstream is $path"
+}
+
+# Sets GH_ARGS, the 'gh' arguments that open the PR.
+set_gh_args() {
+    local repo=$1 remote=$2 branch=$3 base=$4 title=$5 draft=$6
+    local parent owner head=$branch
+    read -r parent owner <<< "$(fork_info "$repo" "$remote")"
+    [[ -z $parent ]] || head="$owner:$branch"
+    GH_ARGS=(pr create --head "$head" --base "$base" --title "$title")
+    [[ -z $parent ]] || GH_ARGS+=(--repo "$parent")
+    [[ $draft != "true" ]] || GH_ARGS+=(--draft)
 }
 
 default_base() {
@@ -749,16 +783,12 @@ send_one() {
         return 1
     fi
 
-    local parent owner head=$branch
-    read -r parent owner <<< "$(fork_info "$repo" "$remote")"
-    [[ -z $parent ]] || head="$owner:$branch"
-    local gh_args=(pr create --head "$head" --base "$base" --title "$title")
-    [[ -z $parent ]] || gh_args+=(--repo "$parent")
-    [[ $draft != "true" ]] || gh_args+=(--draft)
+    local GH_ARGS
+    set_gh_args "$repo" "$remote" "$branch" "$base" "$title" "$draft"
 
     if [[ $dry_run -eq 1 ]]; then
         echo "    would run: git -C $(printf '%q' "$repo") push $remote ${commit:0:7}:refs/heads/$branch"
-        echo "    would run: gh $(printf '%q ' "${gh_args[@]}")--body-file <body>"
+        echo "    would run: gh $(printf '%q ' "${GH_ARGS[@]}")--body-file <body>"
         return 0
     fi
 
@@ -772,9 +802,22 @@ send_one() {
         esac
     fi
 
-    if ! git -C "$repo" push --quiet "$remote" "$commit:refs/heads/$branch"; then
-        echo "    ✗ Push failed"
-        return 1
+    local push=(git -C "$repo" push --quiet "$remote" "$commit:refs/heads/$branch")
+    if ! "${push[@]}"; then
+        if ! fork_on_denied "$repo" "$remote"; then
+            echo "    ✗ Push failed"
+            return 1
+        fi
+        set_gh_args "$repo" "$remote" "$branch" "$base" "$title" "$draft"
+        # GitHub creates a fork in the background.
+        local attempt=1
+        until "${push[@]}"; do
+            if ((attempt++ == 5)); then
+                echo "    ✗ Push to the new fork failed; the draft stays queued"
+                return 1
+            fi
+            sleep 3
+        done
     fi
     if [[ -z $state ]]; then
         git -C "$repo" branch --quiet --set-upstream-to "$remote/$branch" "$branch" 2> /dev/null || true
@@ -783,7 +826,7 @@ send_one() {
     local body_tmp url
     body_tmp=$(mktemp)
     get_body "$file" > "$body_tmp"
-    if ! url=$(cd "$repo" && gh "${gh_args[@]}" --body-file "$body_tmp"); then
+    if ! url=$(cd "$repo" && gh "${GH_ARGS[@]}" --body-file "$body_tmp"); then
         rm -f "$body_tmp"
         echo "    ✗ gh pr create failed; the draft stays queued"
         return 1

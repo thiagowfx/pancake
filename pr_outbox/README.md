@@ -55,7 +55,8 @@ gh pr create --repo github.com/sweet/syrup --head stack:pancake/flip --base main
 
 - A fork is a repository with an `upstream` remote on the same host as the push remote, for a different repository. SSH and HTTPS URLs work.
 - `add`, `diff` and `send` compare against `upstream/<base>`, so a stale `main` on the fork does not matter. Run `git fetch upstream` to keep it current.
-- Without an `upstream` remote, or with `-r upstream`, nothing changes.
+- Without an `upstream` remote, or with `-r upstream`, `send` opens the PR in the repository it pushes to.
+- When a push to `origin` fails and you have no write access, `send` forks the repository (or reuses your fork), renames `origin` to `upstream`, adds the fork as `origin`, and opens the PR from there. Only a clone without an `upstream` remote changes.
 - `gh` does not support forks owned by an organization ([cli/cli#10093](https://github.com/cli/cli/issues/10093)).
 
 ## Business hours
