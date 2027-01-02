@@ -18,7 +18,7 @@ Simply run the script:
 - **Debian/Ubuntu**: `apt update && apt upgrade -y && apt autoremove -y` (with `sudo`)
 
 ### macOS
-- **Homebrew**: `brew upgrade --fetch-HEAD && brew cleanup`
+- **Homebrew**: `brew upgrade --fetch-HEAD && brew autoremove && brew cleanup`
 - **Mac App Store**: `mas upgrade` (requires `mas` CLI tool)
 - **System Updates**: `softwareupdate --install --safari-only`
 

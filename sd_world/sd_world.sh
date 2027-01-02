@@ -208,7 +208,7 @@ main() {
             echo ""
 
             # Homebrew
-            check_and_run "brew" "Homebrew" "brew upgrade -y --fetch-HEAD && brew cleanup"
+            check_and_run "brew" "Homebrew" "brew upgrade -y --fetch-HEAD && brew autoremove && brew cleanup"
             handle_upgrade_result "Homebrew"
 
             # Mac App Store
