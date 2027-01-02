@@ -1,8 +1,8 @@
 class Pancake < Formula
   desc "Collection of useful shell scripts"
   homepage "https://github.com/thiagowfx/pancake"
-  url "https://github.com/thiagowfx/pancake/archive/refs/tags/2026.12.30.1.tar.gz"
-  sha256 "2e9e25d14284c351d38adb652ba85080672948824c04ce519964ff7b36e7e148"
+  url "https://github.com/thiagowfx/pancake/archive/refs/tags/2027.01.02.0.tar.gz"
+  sha256 "2728b101f7a7d3bb21232f81b5f743055a3d57ac93c87229cb785fc676bcf53a"
   head "https://github.com/thiagowfx/pancake.git", branch: "master"
 
   # Script definitions: [directory, script_file, command_name]
