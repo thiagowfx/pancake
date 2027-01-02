@@ -116,6 +116,8 @@ release TAG="":
     echo "Monitor the workflow at:"
     echo "https://github.com/thiagowfx/pancake/actions/workflows/release.yml"
 
+# Update the repo, then upgrade the installed package
+
 update:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -123,9 +125,7 @@ update:
     git pull --rebase
 
     if [[ "$OSTYPE" == "darwin"* ]]; then
-        tap_repo="$(brew --repository thiagowfx/pancake)"
-        git -C "$tap_repo" pull --ff-only
-        HOMEBREW_NO_AUTO_UPDATE=1 brew upgrade -y pancake
+        just upgrade
     elif grep -qi "alpine" /etc/os-release 2>/dev/null; then
         abuild checksum
         abuild -r
@@ -134,4 +134,12 @@ update:
         exit 1
     fi
 
-alias upgrade := update
+# Upgrade the brew installation to the latest tap version
+upgrade:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    # Narrow alternative to `brew update`: only the pancake tap is relevant
+    tap_repo="$(brew --repository thiagowfx/pancake)"
+    git -C "$tap_repo" pull --ff-only
+    HOMEBREW_NO_AUTO_UPDATE=1 brew upgrade -y pancake
